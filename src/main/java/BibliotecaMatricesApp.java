@@ -129,7 +129,7 @@ public final class BibliotecaMatricesApp {
         });
         array.Matriz3D identidad = array.Matriz3D.identidadPorCapas(2, 2, 2);
         comprobar(a.productoPorCapas(identidad).equals(a), "Producto identidad por capas");
-        comprobar(a.equals(a.comoMatriz3DLista()), "Equivalencia 3D array/lista");
+        comprobar(a.igualExacta(a.comoMatriz3DLista()), "Equivalencia 3D array/lista");
         comprobar(a.permutarEjes(1, 0, 2).permutarEjes(1, 0, 2).equals(a), "Permutación de ejes");
         comprobar(a.reshape(1, 4, 2).reshape(2, 2, 2).equals(a), "reshape 3D");
         comprobar(a.desplegar(0).filas() == 2 && a.desplegar(0).columnas() == 4, "Unfolding modo 0");
