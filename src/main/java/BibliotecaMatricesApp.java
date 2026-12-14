@@ -1,5 +1,6 @@
 import ch.obermuhlner.math.big.BigComplex;
 import comun.AbstractMatriz;
+import comun.AlgoritmoMultiplicacion;
 import comun.Complejos;
 import comun.MatrizCompleja;
 import comun.resultados.ResultadoAutovalor;
@@ -51,6 +52,7 @@ public final class BibliotecaMatricesApp {
         probarConstructoresArray();
         probarConstructoresLista();
         probarPropiedadesAlgebraicas();
+        probarAlgoritmosMultiplicacion();
         probarMatrices3D();
         probarFactorizaciones();
         probarMatricesBooleanasYModulares();
@@ -109,6 +111,47 @@ public final class BibliotecaMatricesApp {
         comprobar(a.aproximadamenteIgual(l, TOL), "Equivalencia array/lista");
         comprobar(l.suma(l) instanceof lista.Matriz, "La implementación lista conserva su tipo");
         System.out.println("Identidades básicas y equivalencia de almacenamientos: CORRECTO");
+    }
+
+    private static void probarAlgoritmosMultiplicacion() {
+        seccion("Algoritmos de multiplicación");
+        array.Matriz p = new array.Matriz(new double[][]{
+                {1, 2, 3, 4},
+                {5, 6, 7, 8},
+                {9, 1, 2, 3},
+                {4, 5, 6, 7}
+        });
+        array.Matriz q = new array.Matriz(new double[][]{
+                {2, 0, 1, 3},
+                {1, 4, 2, 0},
+                {3, 1, 5, 2},
+                {0, 2, 1, 4}
+        });
+        array.Matriz esperadoCuadrado = p.producto(q);
+        for (AlgoritmoMultiplicacion algoritmo : AlgoritmoMultiplicacion.values()) {
+            comprobar(p.producto(q, algoritmo).aproximadamenteIgual(esperadoCuadrado, TOL),
+                    "Multiplicación 4x4 fallida para " + algoritmo);
+        }
+        array.Matriz rectA = new array.Matriz(new double[][]{
+                {1, 2, 3, 4, 5},
+                {6, 7, 8, 9, 10},
+                {11, 12, 13, 14, 15}
+        });
+        array.Matriz rectB = new array.Matriz(new double[][]{
+                {2, 1, 0, 3},
+                {4, 5, 6, 1},
+                {7, 8, 9, 2},
+                {1, 0, 2, 3},
+                {3, 2, 1, 4}
+        });
+        array.Matriz esperadoRect = rectA.producto(rectB);
+        comprobar(rectA.productoStrassen(rectB).aproximadamenteIgual(esperadoRect, TOL), "Strassen general 3x5·5x4");
+        comprobar(rectA.productoStrassenConRelleno(rectB).aproximadamenteIgual(esperadoRect, TOL), "Strassen relleno 3x5·5x4");
+        comprobar(rectA.productoStrassenWinograd(rectB).aproximadamenteIgual(esperadoRect, TOL), "Strassen-Winograd 3x5·5x4");
+        comprobar(rectA.productoWinograd(rectB).aproximadamenteIgual(esperadoRect, TOL), "Winograd 3x5·5x4");
+        comprobar(rectA.productoDivideYVenceras(rectB).aproximadamenteIgual(esperadoRect, TOL), "Divide y vencerás 3x5·5x4");
+        comprobar(rectA.productoBloques(rectB, 2).aproximadamenteIgual(esperadoRect, TOL), "Bloques 3x5·5x4");
+        System.out.println("Clásico, bloques, divide y vencerás, Winograd, Strassen 2^k, Strassen general, relleno y Strassen-Winograd: CORRECTO");
     }
 
     private static void probarFactorizaciones() {
@@ -243,6 +286,7 @@ public final class BibliotecaMatricesApp {
             return BigDecimal.ONE;
         }
         if (t == MathContext.class) return MathContext.DECIMAL128;
+        if (t == AlgoritmoMultiplicacion.class) return AlgoritmoMultiplicacion.STRASSEN;
         if (t == BigComplex.class) return metodo.contains("lambda") ? Complejos.de(3) : BigComplex.ONE;
         if (t == BigComplex[].class) {
             if (metodo.startsWith("bidiagonal")) return posicion == 0
@@ -343,6 +387,7 @@ public final class BibliotecaMatricesApp {
         if (n.equals("j") || n.contains("destino") || n.contains("columna")) return 1;
         if (n.equals("n")) return 2;
         if (n.contains("corte")) return 1;
+        if (n.contains("umbral") || n.contains("bloque")) return 2;
         if (n.contains("escala")) return 3;
         return 0;
     }

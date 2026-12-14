@@ -57,6 +57,7 @@ src/main/java/
 ├── comun/
 │   ├── AbstractMatriz.java
 │   ├── AbstractMatriz3D.java
+│   ├── AlgoritmoMultiplicacion.java
 │   ├── Complejos.java
 │   ├── MatrizCompleja.java
 │   ├── Matriz3DCompleja.java
@@ -159,7 +160,10 @@ Las dos implementaciones ofrecen la misma API de instancia:
 - Construcción y acceso: dimensiones, filas, columnas, elementos, copias,
   conversión entre representaciones, submatrices, inserción, eliminación,
   concatenación, redimensión, `map` y `zip`.
-- Aritmética: suma, resta, opuesta, escalares, productos matricial, Hadamard,
+- Aritmética: suma, resta, opuesta, escalares, productos matricial (clásico,
+  por bloques, divide y vencerás, Winograd, Strassen clásico potencia de 2,
+  Strassen general por peeling, Strassen con relleno y Strassen-Winograd,
+  seleccionables vía `AlgoritmoMultiplicacion`), Hadamard,
   Kronecker, Khatri-Rao, interior, exterior y Frobenius, potencias, formas
   bilineal, sesquilineal y cuadrática.
 - Simetrías: transpuesta, conjugada, adjunta hermítica, partes real,
@@ -238,6 +242,7 @@ aleatorias normales, dispersas, hermíticas, unitarias y definidas positivas.
 | suma / Hadamard | `O(mn)` | `O(mn)` |
 | suma / Hadamard 3D | `O(kmn)` | `O(kmn)` |
 | producto | `O(mnp)` | `O(mp)` |
+| producto Strassen / Strassen-Winograd | `O(n^log₂7)` | `O(n²)` |
 | producto 3D por capas | `O(kmnp)` | `O(kmp)` |
 | Gauss, LU, inversa | `O(n³)` | `O(n²)` |
 | QR | `O(mn²)` | `O(mn)` |

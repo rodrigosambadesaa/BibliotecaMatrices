@@ -366,14 +366,477 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M producto(MatrizCompleja otra) {
-        mismaPolitica(otra);
-        if (columnas != otra.filas()) throw new DimensionMatrizException("Producto matricial incompatible");
+        validarProductoCompatible(otra);
         BigComplex[][] d = nuevosDatos(filas, otra.columnas(), ZERO);
         for (int i = 0; i < filas; i++)
             for (int k = 0; k < columnas; k++)
                 for (int j = 0; j < otra.columnas(); j++)
                     d[i][j] = r(d[i][j].add(get(i, k).multiply(otra.get(k, j), mathContext), mathContext));
         return crear(d, mathContext, tolerancia);
+    }
+
+    /** Multiplica esta matriz por {@code otra} empleando el algoritmo indicado. */
+    public final M producto(MatrizCompleja otra, AlgoritmoMultiplicacion algoritmo) {
+        Objects.requireNonNull(algoritmo, "El algoritmo de multiplicación no puede ser null");
+        return switch (algoritmo) {
+            case CLASICO -> productoClasico(otra);
+            case BLOQUES -> productoBloques(otra, 32);
+            case DIVIDE_Y_VENCERAS -> productoDivideYVenceras(otra);
+            case WINOGRAD -> productoWinograd(otra);
+            case STRASSEN_POTENCIA_DE_2 -> productoStrassenPotenciaDe2(otra);
+            case STRASSEN -> productoStrassen(otra);
+            case STRASSEN_RELLENO -> productoStrassenConRelleno(otra);
+            case STRASSEN_WINOGRAD -> productoStrassenWinograd(otra);
+        };
+    }
+
+    /** Multiplicación clásica mediante triple bucle O(m·k·n). */
+    public final M productoClasico(MatrizCompleja otra) {
+        return producto(otra);
+    }
+
+    /** Multiplicación por bloques (tiling) con bloques de lado {@code tamanoBloque}. */
+    public final M productoBloques(MatrizCompleja otra, int tamanoBloque) {
+        validarProductoCompatible(otra);
+        if (tamanoBloque <= 0) throw new IllegalArgumentException("El tamaño de bloque debe ser positivo");
+        int n = otra.columnas();
+        BigComplex[][] a = copiaDatos();
+        BigComplex[][] b = copiarMatrizCompleja(otra);
+        BigComplex[][] c = nuevosDatos(filas, n, ZERO);
+        for (int ii = 0; ii < filas; ii += tamanoBloque) {
+            int iFin = Math.min(ii + tamanoBloque, filas);
+            for (int kk = 0; kk < columnas; kk += tamanoBloque) {
+                int kFin = Math.min(kk + tamanoBloque, columnas);
+                for (int jj = 0; jj < n; jj += tamanoBloque) {
+                    int jFin = Math.min(jj + tamanoBloque, n);
+                    for (int i = ii; i < iFin; i++) {
+                        for (int k = kk; k < kFin; k++) {
+                            BigComplex aik = a[i][k];
+                            for (int j = jj; j < jFin; j++) {
+                                c[i][j] = r(c[i][j].add(aik.multiply(b[k][j], mathContext), mathContext));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return crear(c, mathContext, tolerancia);
+    }
+
+    /** Multiplicación recursiva divide y vencerás (cache-oblivious) para cualquier tamaño compatible. */
+    public final M productoDivideYVenceras(MatrizCompleja otra) {
+        return productoDivideYVenceras(otra, 1);
+    }
+
+    /** Multiplicación recursiva divide y vencerás con caso base clásico por debajo de {@code umbral}. */
+    public final M productoDivideYVenceras(MatrizCompleja otra, int umbral) {
+        validarProductoCompatible(otra);
+        validarUmbralPositivo(umbral);
+        BigComplex[][] a = copiaDatos();
+        BigComplex[][] b = copiarMatrizCompleja(otra);
+        BigComplex[][] c = nuevosDatos(filas, otra.columnas(), ZERO);
+        multiplicarDivideYVenceras(a, 0, 0, b, 0, 0, c, 0, 0, filas, columnas, otra.columnas(), umbral);
+        return crear(c, mathContext, tolerancia);
+    }
+
+    /** Algoritmo de Winograd clásico que reduce a la mitad las multiplicaciones escalares. */
+    public final M productoWinograd(MatrizCompleja otra) {
+        validarProductoCompatible(otra);
+        int m = filas;
+        int k = columnas;
+        int n = otra.columnas();
+        int pares = k / 2;
+        boolean impar = (k & 1) == 1;
+        BigComplex[][] a = copiaDatos();
+        BigComplex[][] b = copiarMatrizCompleja(otra);
+        BigComplex[] factoresFila = new BigComplex[m];
+        for (int i = 0; i < m; i++) {
+            BigComplex suma = ZERO;
+            for (int p = 0; p < pares; p++) {
+                suma = r(suma.add(a[i][2 * p].multiply(a[i][2 * p + 1], mathContext), mathContext));
+            }
+            factoresFila[i] = suma;
+        }
+        BigComplex[] factoresColumna = new BigComplex[n];
+        for (int j = 0; j < n; j++) {
+            BigComplex suma = ZERO;
+            for (int p = 0; p < pares; p++) {
+                suma = r(suma.add(b[2 * p][j].multiply(b[2 * p + 1][j], mathContext), mathContext));
+            }
+            factoresColumna[j] = suma;
+        }
+        BigComplex[][] c = new BigComplex[m][n];
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) {
+                BigComplex acum = r(factoresFila[i].negate().subtract(factoresColumna[j], mathContext));
+                for (int p = 0; p < pares; p++) {
+                    BigComplex s1 = r(a[i][2 * p].add(b[2 * p + 1][j], mathContext));
+                    BigComplex s2 = r(a[i][2 * p + 1].add(b[2 * p][j], mathContext));
+                    acum = r(acum.add(s1.multiply(s2, mathContext), mathContext));
+                }
+                if (impar) {
+                    acum = r(acum.add(a[i][k - 1].multiply(b[k - 1][j], mathContext), mathContext));
+                }
+                c[i][j] = acum;
+            }
+        }
+        return crear(c, mathContext, tolerancia);
+    }
+
+    /** Algoritmo de Strassen clásico estricto para matrices cuadradas de orden potencia de 2. */
+    public final M productoStrassenPotenciaDe2(MatrizCompleja otra) {
+        return productoStrassenPotenciaDe2(otra, 1);
+    }
+
+    /**
+     * Algoritmo de Strassen clásico estricto para matrices cuadradas de orden potencia de 2,
+     * conmutando a multiplicación clásica cuando el subproblema tiene orden menor o igual a {@code umbral}.
+     */
+    public final M productoStrassenPotenciaDe2(MatrizCompleja otra, int umbral) {
+        mismaPolitica(otra);
+        validarUmbralPositivo(umbral);
+        if (!esCuadrada()) {
+            throw new MatrizNoCuadradaException("Strassen clásico requiere matriz cuadrada, no " + filas + "x" + columnas);
+        }
+        if (otra.filas() != otra.columnas()) {
+            throw new MatrizNoCuadradaException("Strassen clásico requiere segunda matriz cuadrada, no "
+                    + otra.filas() + "x" + otra.columnas());
+        }
+        if (filas != otra.filas()) {
+            throw new DimensionMatrizException("Strassen clásico requiere matrices cuadradas del mismo orden: "
+                    + filas + " y " + otra.filas());
+        }
+        if (!esPotenciaDe2(filas)) {
+            throw new DimensionMatrizException("Strassen clásico requiere orden potencia de 2, no " + filas);
+        }
+        BigComplex[][] resultado = strassenCuadrado(copiaDatos(), copiarMatrizCompleja(otra), filas, umbral);
+        return crear(resultado, mathContext, tolerancia);
+    }
+
+    /**
+     * Generalización de Strassen para matrices de cualquier tamaño compatible (cuadradas o
+     * rectangulares, pares o impares) mediante partición par y peeling dinámico de bordes impares.
+     */
+    public final M productoStrassen(MatrizCompleja otra) {
+        return productoStrassen(otra, 1);
+    }
+
+    /** Generalización de Strassen por peeling dinámico con umbral clásico configurable. */
+    public final M productoStrassen(MatrizCompleja otra, int umbral) {
+        validarProductoCompatible(otra);
+        validarUmbralPositivo(umbral);
+        BigComplex[][] resultado = strassenGeneral(copiaDatos(), copiarMatrizCompleja(otra), umbral, false);
+        return crear(resultado, mathContext, tolerancia);
+    }
+
+    /**
+     * Generalización de Strassen para cualquier tamaño compatible mediante relleno con ceros
+     * hasta la siguiente potencia de 2 y recorte posterior al tamaño exacto.
+     */
+    public final M productoStrassenConRelleno(MatrizCompleja otra) {
+        return productoStrassenConRelleno(otra, 1);
+    }
+
+    /** Generalización de Strassen mediante relleno con ceros a potencia de 2 y umbral configurable. */
+    public final M productoStrassenConRelleno(MatrizCompleja otra, int umbral) {
+        validarProductoCompatible(otra);
+        validarUmbralPositivo(umbral);
+        int maxDim = Math.max(filas, Math.max(columnas, otra.columnas()));
+        int tam = siguientePotenciaDe2(maxDim);
+        BigComplex[][] aPad = copiarConRelleno(this, tam);
+        BigComplex[][] bPad = copiarConRelleno(otra, tam);
+        BigComplex[][] cPad = strassenCuadrado(aPad, bPad, tam, umbral);
+        return crear(subArreglo(cPad, 0, filas, 0, otra.columnas()), mathContext, tolerancia);
+    }
+
+    /**
+     * Variante Strassen-Winograd (7 productos y 15 sumas/restas por nivel en lugar de 18)
+     * generalizada para matrices de cualquier tamaño compatible.
+     */
+    public final M productoStrassenWinograd(MatrizCompleja otra) {
+        return productoStrassenWinograd(otra, 1);
+    }
+
+    /** Variante Strassen-Winograd generalizada con umbral clásico configurable. */
+    public final M productoStrassenWinograd(MatrizCompleja otra, int umbral) {
+        validarProductoCompatible(otra);
+        validarUmbralPositivo(umbral);
+        BigComplex[][] resultado = strassenGeneral(copiaDatos(), copiarMatrizCompleja(otra), umbral, true);
+        return crear(resultado, mathContext, tolerancia);
+    }
+
+    private void validarProductoCompatible(MatrizCompleja otra) {
+        mismaPolitica(otra);
+        if (columnas != otra.filas()) {
+            throw new DimensionMatrizException("Producto matricial incompatible");
+        }
+    }
+
+    private static void validarUmbralPositivo(int umbral) {
+        if (umbral <= 0) {
+            throw new IllegalArgumentException("El umbral debe ser positivo");
+        }
+    }
+
+    private static boolean esPotenciaDe2(int n) {
+        return n > 0 && (n & (n - 1)) == 0;
+    }
+
+    private static int siguientePotenciaDe2(int n) {
+        if (n <= 1) return 1;
+        if (n > (1 << 30)) throw new DimensionMatrizException("Dimensión demasiado grande para relleno a potencia de 2");
+        return Integer.highestOneBit(n - 1) << 1;
+    }
+
+    private static BigComplex[][] copiarMatrizCompleja(MatrizCompleja origen) {
+        BigComplex[][] copia = new BigComplex[origen.filas()][origen.columnas()];
+        for (int i = 0; i < origen.filas(); i++) {
+            for (int j = 0; j < origen.columnas(); j++) {
+                copia[i][j] = origen.get(i, j);
+            }
+        }
+        return copia;
+    }
+
+    private static BigComplex[][] copiarConRelleno(MatrizCompleja origen, int tamano) {
+        BigComplex[][] copia = nuevosDatos(tamano, tamano, ZERO);
+        for (int i = 0; i < origen.filas(); i++) {
+            for (int j = 0; j < origen.columnas(); j++) {
+                copia[i][j] = origen.get(i, j);
+            }
+        }
+        return copia;
+    }
+
+    private static BigComplex[][] subArreglo(BigComplex[][] origen, int filaInicio, int filaFin,
+                                             int colInicio, int colFin) {
+        int m = filaFin - filaInicio;
+        int n = colFin - colInicio;
+        BigComplex[][] sub = new BigComplex[m][n];
+        for (int i = 0; i < m; i++) {
+            System.arraycopy(origen[filaInicio + i], colInicio, sub[i], 0, n);
+        }
+        return sub;
+    }
+
+    private BigComplex[][] sumarArreglos(BigComplex[][] a, BigComplex[][] b) {
+        int m = a.length;
+        int n = a[0].length;
+        BigComplex[][] c = new BigComplex[m][n];
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) {
+                c[i][j] = r(a[i][j].add(b[i][j], mathContext));
+            }
+        }
+        return c;
+    }
+
+    private BigComplex[][] restarArreglos(BigComplex[][] a, BigComplex[][] b) {
+        int m = a.length;
+        int n = a[0].length;
+        BigComplex[][] c = new BigComplex[m][n];
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) {
+                c[i][j] = r(a[i][j].subtract(b[i][j], mathContext));
+            }
+        }
+        return c;
+    }
+
+    private BigComplex[][] multiplicarClasicoArreglo(BigComplex[][] a, BigComplex[][] b) {
+        int m = a.length;
+        int k = a[0].length;
+        int n = b[0].length;
+        BigComplex[][] c = nuevosDatos(m, n, ZERO);
+        for (int i = 0; i < m; i++) {
+            for (int p = 0; p < k; p++) {
+                BigComplex aip = a[i][p];
+                for (int j = 0; j < n; j++) {
+                    c[i][j] = r(c[i][j].add(aip.multiply(b[p][j], mathContext), mathContext));
+                }
+            }
+        }
+        return c;
+    }
+
+    private void multiplicarDivideYVenceras(BigComplex[][] a, int ar, int ac,
+                                            BigComplex[][] b, int br, int bc,
+                                            BigComplex[][] c, int cr, int cc,
+                                            int m, int k, int n, int umbral) {
+        if (Math.max(m, Math.max(k, n)) <= umbral) {
+            for (int i = 0; i < m; i++) {
+                for (int p = 0; p < k; p++) {
+                    BigComplex aip = a[ar + i][ac + p];
+                    for (int j = 0; j < n; j++) {
+                        c[cr + i][cc + j] = r(c[cr + i][cc + j].add(
+                                aip.multiply(b[br + p][bc + j], mathContext), mathContext));
+                    }
+                }
+            }
+            return;
+        }
+        if (m >= k && m >= n) {
+            int m1 = m / 2;
+            multiplicarDivideYVenceras(a, ar, ac, b, br, bc, c, cr, cc, m1, k, n, umbral);
+            multiplicarDivideYVenceras(a, ar + m1, ac, b, br, bc, c, cr + m1, cc, m - m1, k, n, umbral);
+        } else if (n >= k) {
+            int n1 = n / 2;
+            multiplicarDivideYVenceras(a, ar, ac, b, br, bc, c, cr, cc, m, k, n1, umbral);
+            multiplicarDivideYVenceras(a, ar, ac, b, br, bc + n1, c, cr, cc + n1, m, k, n - n1, umbral);
+        } else {
+            int k1 = k / 2;
+            multiplicarDivideYVenceras(a, ar, ac, b, br, bc, c, cr, cc, m, k1, n, umbral);
+            multiplicarDivideYVenceras(a, ar, ac + k1, b, br + k1, bc, c, cr, cc, m, k - k1, n, umbral);
+        }
+    }
+
+    private BigComplex[][] strassenCuadrado(BigComplex[][] a, BigComplex[][] b, int n, int umbral) {
+        if (n <= umbral || n == 1) {
+            return multiplicarClasicoArreglo(a, b);
+        }
+        int mitad = n / 2;
+        BigComplex[][] a11 = subArreglo(a, 0, mitad, 0, mitad);
+        BigComplex[][] a12 = subArreglo(a, 0, mitad, mitad, n);
+        BigComplex[][] a21 = subArreglo(a, mitad, n, 0, mitad);
+        BigComplex[][] a22 = subArreglo(a, mitad, n, mitad, n);
+        BigComplex[][] b11 = subArreglo(b, 0, mitad, 0, mitad);
+        BigComplex[][] b12 = subArreglo(b, 0, mitad, mitad, n);
+        BigComplex[][] b21 = subArreglo(b, mitad, n, 0, mitad);
+        BigComplex[][] b22 = subArreglo(b, mitad, n, mitad, n);
+
+        BigComplex[][] m1 = strassenCuadrado(sumarArreglos(a11, a22), sumarArreglos(b11, b22), mitad, umbral);
+        BigComplex[][] m2 = strassenCuadrado(sumarArreglos(a21, a22), b11, mitad, umbral);
+        BigComplex[][] m3 = strassenCuadrado(a11, restarArreglos(b12, b22), mitad, umbral);
+        BigComplex[][] m4 = strassenCuadrado(a22, restarArreglos(b21, b11), mitad, umbral);
+        BigComplex[][] m5 = strassenCuadrado(sumarArreglos(a11, a12), b22, mitad, umbral);
+        BigComplex[][] m6 = strassenCuadrado(restarArreglos(a21, a11), sumarArreglos(b11, b12), mitad, umbral);
+        BigComplex[][] m7 = strassenCuadrado(restarArreglos(a12, a22), sumarArreglos(b21, b22), mitad, umbral);
+
+        BigComplex[][] c11 = sumarArreglos(restarArreglos(sumarArreglos(m1, m4), m5), m7);
+        BigComplex[][] c12 = sumarArreglos(m3, m5);
+        BigComplex[][] c21 = sumarArreglos(m2, m4);
+        BigComplex[][] c22 = sumarArreglos(sumarArreglos(restarArreglos(m1, m2), m3), m6);
+        return ensamblarCuadrantes(c11, c12, c21, c22, n, n);
+    }
+
+    private BigComplex[][] strassenGeneral(BigComplex[][] a, BigComplex[][] b, int umbral, boolean usarWinograd) {
+        int m = a.length;
+        int k = a[0].length;
+        int n = b[0].length;
+        if (m <= umbral || k <= umbral || n <= umbral || m == 1 || k == 1 || n == 1) {
+            return multiplicarClasicoArreglo(a, b);
+        }
+        int mitadM = m / 2;
+        int mitadK = k / 2;
+        int mitadN = n / 2;
+        int mPar = 2 * mitadM;
+        int kPar = 2 * mitadK;
+        int nPar = 2 * mitadN;
+
+        BigComplex[][] a11 = subArreglo(a, 0, mitadM, 0, mitadK);
+        BigComplex[][] a12 = subArreglo(a, 0, mitadM, mitadK, kPar);
+        BigComplex[][] a21 = subArreglo(a, mitadM, mPar, 0, mitadK);
+        BigComplex[][] a22 = subArreglo(a, mitadM, mPar, mitadK, kPar);
+        BigComplex[][] b11 = subArreglo(b, 0, mitadK, 0, mitadN);
+        BigComplex[][] b12 = subArreglo(b, 0, mitadK, mitadN, nPar);
+        BigComplex[][] b21 = subArreglo(b, mitadK, kPar, 0, mitadN);
+        BigComplex[][] b22 = subArreglo(b, mitadK, kPar, mitadN, nPar);
+
+        BigComplex[][] c11;
+        BigComplex[][] c12;
+        BigComplex[][] c21;
+        BigComplex[][] c22;
+        if (usarWinograd) {
+            BigComplex[][] s1 = sumarArreglos(a21, a22);
+            BigComplex[][] s2 = restarArreglos(s1, a11);
+            BigComplex[][] s3 = restarArreglos(a11, a21);
+            BigComplex[][] s4 = restarArreglos(a12, s2);
+            BigComplex[][] t1 = restarArreglos(b12, b11);
+            BigComplex[][] t2 = restarArreglos(b22, t1);
+            BigComplex[][] t3 = restarArreglos(b22, b12);
+            BigComplex[][] t4 = restarArreglos(t2, b21);
+
+            BigComplex[][] p1 = strassenGeneral(a11, b11, umbral, true);
+            BigComplex[][] p2 = strassenGeneral(a12, b21, umbral, true);
+            BigComplex[][] p3 = strassenGeneral(s4, b22, umbral, true);
+            BigComplex[][] p4 = strassenGeneral(a22, t4, umbral, true);
+            BigComplex[][] p5 = strassenGeneral(s1, t1, umbral, true);
+            BigComplex[][] p6 = strassenGeneral(s2, t2, umbral, true);
+            BigComplex[][] p7 = strassenGeneral(s3, t3, umbral, true);
+
+            BigComplex[][] u1 = sumarArreglos(p1, p2);
+            BigComplex[][] u2 = sumarArreglos(p1, p6);
+            BigComplex[][] u3 = sumarArreglos(u2, p7);
+            BigComplex[][] u4 = sumarArreglos(u2, p5);
+            BigComplex[][] u5 = sumarArreglos(u4, p3);
+            BigComplex[][] u6 = restarArreglos(u3, p4);
+            BigComplex[][] u7 = sumarArreglos(u3, p5);
+
+            c11 = u1;
+            c12 = u5;
+            c21 = u6;
+            c22 = u7;
+        } else {
+            BigComplex[][] m1 = strassenGeneral(sumarArreglos(a11, a22), sumarArreglos(b11, b22), umbral, false);
+            BigComplex[][] m2 = strassenGeneral(sumarArreglos(a21, a22), b11, umbral, false);
+            BigComplex[][] m3 = strassenGeneral(a11, restarArreglos(b12, b22), umbral, false);
+            BigComplex[][] m4 = strassenGeneral(a22, restarArreglos(b21, b11), umbral, false);
+            BigComplex[][] m5 = strassenGeneral(sumarArreglos(a11, a12), b22, umbral, false);
+            BigComplex[][] m6 = strassenGeneral(restarArreglos(a21, a11), sumarArreglos(b11, b12), umbral, false);
+            BigComplex[][] m7 = strassenGeneral(restarArreglos(a12, a22), sumarArreglos(b21, b22), umbral, false);
+
+            c11 = sumarArreglos(restarArreglos(sumarArreglos(m1, m4), m5), m7);
+            c12 = sumarArreglos(m3, m5);
+            c21 = sumarArreglos(m2, m4);
+            c22 = sumarArreglos(sumarArreglos(restarArreglos(m1, m2), m3), m6);
+        }
+
+        BigComplex[][] c = ensamblarCuadrantes(c11, c12, c21, c22, m, n);
+        if (k > kPar) {
+            int kUltimo = k - 1;
+            for (int i = 0; i < mPar; i++) {
+                BigComplex aik = a[i][kUltimo];
+                for (int j = 0; j < nPar; j++) {
+                    c[i][j] = r(c[i][j].add(aik.multiply(b[kUltimo][j], mathContext), mathContext));
+                }
+            }
+        }
+        if (m > mPar) {
+            int iUltima = m - 1;
+            for (int j = 0; j < n; j++) {
+                BigComplex suma = ZERO;
+                for (int p = 0; p < k; p++) {
+                    suma = r(suma.add(a[iUltima][p].multiply(b[p][j], mathContext), mathContext));
+                }
+                c[iUltima][j] = suma;
+            }
+        }
+        if (n > nPar) {
+            int jUltima = n - 1;
+            for (int i = 0; i < mPar; i++) {
+                BigComplex suma = ZERO;
+                for (int p = 0; p < k; p++) {
+                    suma = r(suma.add(a[i][p].multiply(b[p][jUltima], mathContext), mathContext));
+                }
+                c[i][jUltima] = suma;
+            }
+        }
+        return c;
+    }
+
+    private static BigComplex[][] ensamblarCuadrantes(BigComplex[][] c11, BigComplex[][] c12,
+                                                      BigComplex[][] c21, BigComplex[][] c22,
+                                                      int filasTotal, int columnasTotal) {
+        int m2 = c11.length;
+        int n2 = c11[0].length;
+        BigComplex[][] c = nuevosDatos(filasTotal, columnasTotal, ZERO);
+        for (int i = 0; i < m2; i++) {
+            System.arraycopy(c11[i], 0, c[i], 0, n2);
+            System.arraycopy(c12[i], 0, c[i], n2, n2);
+            System.arraycopy(c21[i], 0, c[m2 + i], 0, n2);
+            System.arraycopy(c22[i], 0, c[m2 + i], n2, n2);
+        }
+        return c;
     }
 
     public final BigComplex[] productoPorVectorColumna(BigComplex[] vector) {

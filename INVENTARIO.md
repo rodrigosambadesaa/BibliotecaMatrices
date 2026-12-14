@@ -15,6 +15,7 @@
 - [x] Convolución y correlación 3D completa, misma y válida.
 - [x] Álgebra t-product: identidad, adjunta, inversa, potencia, DFT y t-SVD.
 - [x] Acceso, edición funcional y aritmética.
+- [x] Algoritmos de multiplicación matricial (clásico, bloques, divide y vencerás, Winograd, Strassen potencia de 2, Strassen general, relleno y Strassen-Winograd).
 - [x] Predicados y matrices especiales.
 - [x] Gauss, determinantes, inversas, rango y espacios.
 - [x] Sistemas y factorizaciones.
