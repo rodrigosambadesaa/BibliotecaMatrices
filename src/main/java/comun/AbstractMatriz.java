@@ -59,6 +59,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         this.filas = filas;
         this.columnas = columnas;
         this.mathContext = Objects.requireNonNull(mathContext, "El MathContext no puede ser null");
+        if (mathContext.getPrecision() == 0) {
+            throw new IllegalArgumentException("No se admite MathContext.UNLIMITED; especifique una precisión finita");
+        }
         Complejos.validarTolerancia(tolerancia);
         this.tolerancia = tolerancia;
     }
@@ -338,6 +341,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M productoEscalar(double escalar) {
+        if (!Double.isFinite(escalar)) throw new IllegalArgumentException("El escalar debe ser finito");
         return productoEscalar(Complejos.de(escalar));
     }
 
@@ -349,6 +353,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M dividirPorEscalar(BigDecimal escalar) {
         return dividirPorEscalar(BigComplex.valueOf(Objects.requireNonNull(escalar)));
+    }
+
+    public final M dividirPorEscalar(double escalar) {
+        if (!Double.isFinite(escalar)) throw new IllegalArgumentException("El escalar debe ser finito");
+        return dividirPorEscalar(Complejos.de(escalar));
     }
 
     public final M combinacionLineal(BigComplex alfa, MatrizCompleja otra, BigComplex beta) {
@@ -387,6 +396,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
             case STRASSEN -> productoStrassen(otra);
             case STRASSEN_RELLENO -> productoStrassenConRelleno(otra);
             case STRASSEN_WINOGRAD -> productoStrassenWinograd(otra);
+            case TRES_M -> producto3M(otra);
         };
     }
 
@@ -563,6 +573,61 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         validarUmbralPositivo(umbral);
         BigComplex[][] resultado = strassenGeneral(copiaDatos(), copiarMatrizCompleja(otra), umbral, true);
         return crear(resultado, mathContext, tolerancia);
+    }
+
+    /**
+     * Multiplicación compleja 3M de Gauss: calcula (A_r + i·A_i)(B_r + i·B_i)
+     * mediante 3 productos matriciales reales en lugar de 4.
+     */
+    public final M producto3M(MatrizCompleja otra) {
+        validarProductoCompatible(otra);
+        int m = filas, k = columnas, n = otra.columnas();
+        BigDecimal[][] ar = new BigDecimal[m][k], ai = new BigDecimal[m][k], as = new BigDecimal[m][k];
+        BigDecimal[][] br = new BigDecimal[k][n], bi = new BigDecimal[k][n], bs = new BigDecimal[k][n];
+        for (int i = 0; i < m; i++) {
+            for (int p = 0; p < k; p++) {
+                BigComplex z = get(i, p);
+                ar[i][p] = z.re;
+                ai[i][p] = z.im;
+                as[i][p] = z.re.add(z.im, mathContext);
+            }
+        }
+        for (int p = 0; p < k; p++) {
+            for (int j = 0; j < n; j++) {
+                BigComplex z = otra.get(p, j);
+                br[p][j] = z.re;
+                bi[p][j] = z.im;
+                bs[p][j] = z.re.add(z.im, mathContext);
+            }
+        }
+        BigDecimal[][] p1 = multiplicarReales(ar, br);
+        BigDecimal[][] p2 = multiplicarReales(ai, bi);
+        BigDecimal[][] p3 = multiplicarReales(as, bs);
+        BigComplex[][] c = new BigComplex[m][n];
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) {
+                BigDecimal re = p1[i][j].subtract(p2[i][j], mathContext);
+                BigDecimal im = p3[i][j].subtract(p1[i][j], mathContext).subtract(p2[i][j], mathContext);
+                c[i][j] = r(BigComplex.valueOf(re, im));
+            }
+        }
+        return crear(c, mathContext, tolerancia);
+    }
+
+    private BigDecimal[][] multiplicarReales(BigDecimal[][] a, BigDecimal[][] b) {
+        int m = a.length, k = a[0].length, n = b[0].length;
+        BigDecimal[][] c = new BigDecimal[m][n];
+        for (int i = 0; i < m; i++) Arrays.fill(c[i], BigDecimal.ZERO);
+        for (int i = 0; i < m; i++) {
+            for (int p = 0; p < k; p++) {
+                BigDecimal aip = a[i][p];
+                if (aip.signum() == 0) continue;
+                for (int j = 0; j < n; j++) {
+                    c[i][j] = c[i][j].add(aip.multiply(b[p][j], mathContext), mathContext);
+                }
+            }
+        }
+        return c;
     }
 
     private void validarProductoCompatible(MatrizCompleja otra) {
@@ -882,8 +947,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M potenciaNegativa(int exponente) {
+        exigirCuadrada();
         if (exponente >= 0) throw new IllegalArgumentException("El exponente debe ser negativo");
-        return inversa().potenciaRapida(-exponente);
+        M inv = inversa();
+        if (exponente == Integer.MIN_VALUE) {
+            return inv.potenciaRapida(Integer.MAX_VALUE).producto(inv);
+        }
+        return inv.potenciaRapida(-exponente);
     }
 
     public final M productoHadamard(MatrizCompleja otra) {
@@ -921,7 +991,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M productoExterior(BigComplex[] x, BigComplex[] y) {
-        Objects.requireNonNull(x); Objects.requireNonNull(y);
+        Objects.requireNonNull(x, "El vector x no puede ser null");
+        Objects.requireNonNull(y, "El vector y no puede ser null");
+        if (x.length == 0 || y.length == 0) throw new DimensionMatrizException("Los vectores exteriores no pueden estar vacíos");
         BigComplex[][] d = new BigComplex[x.length][y.length];
         for (int i = 0; i < x.length; i++)
             for (int j = 0; j < y.length; j++)
@@ -947,18 +1019,33 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final BigComplex productoInternoFrobenius(MatrizCompleja otra) { return productoFrobenius(otra); }
-    public final M conmutador(MatrizCompleja otra) { return producto(otra).resta(comoEste(otra).producto(this)); }
-    public final M anticonmutador(MatrizCompleja otra) { return producto(otra).suma(comoEste(otra).producto(this)); }
+    public final M conmutador(MatrizCompleja otra) {
+        exigirCuadrada();
+        mismasDimensiones(otra);
+        return producto(otra).resta(comoEste(otra).producto(this));
+    }
+    public final M anticonmutador(MatrizCompleja otra) {
+        exigirCuadrada();
+        mismasDimensiones(otra);
+        return producto(otra).suma(comoEste(otra).producto(this));
+    }
 
     public final BigComplex formaBilineal(BigComplex[] x, BigComplex[] y) {
+        Objects.requireNonNull(x, "El vector x no puede ser null");
+        if (x.length != filas) throw new DimensionMatrizException("Vector izquierdo incompatible");
         return productoInteriorSinConjugar(x, productoPorVectorColumna(y));
     }
 
     public final BigComplex formaSesquilineal(BigComplex[] x, BigComplex[] y) {
+        Objects.requireNonNull(x, "El vector x no puede ser null");
+        if (x.length != filas) throw new DimensionMatrizException("Vector izquierdo incompatible");
         return productoInterior(x, productoPorVectorColumna(y));
     }
 
-    public final BigComplex formaCuadratica(BigComplex[] x) { return formaSesquilineal(x, x); }
+    public final BigComplex formaCuadratica(BigComplex[] x) {
+        exigirCuadrada();
+        return formaSesquilineal(x, x);
+    }
     public final BigComplex quadraticForm(BigComplex[] x) { return formaCuadratica(x); }
 
     public final BigComplex sandwich(BigComplex[] x, BigComplex[] y) {
@@ -968,7 +1055,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     private BigComplex productoInteriorSinConjugar(BigComplex[] x, BigComplex[] y) {
         if (x == null || y == null || x.length != y.length) throw new DimensionMatrizException("Vectores incompatibles");
         BigComplex s = ZERO;
-        for (int i = 0; i < x.length; i++) s = s.add(x[i].multiply(y[i], mathContext), mathContext);
+        for (int i = 0; i < x.length; i++)
+            s = s.add(Objects.requireNonNull(x[i]).multiply(Objects.requireNonNull(y[i]), mathContext), mathContext);
         return r(s);
     }
 
@@ -1184,7 +1272,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final boolean esDiagonalPorBloques(int[] tamanos) {
-        exigirCuadrada();
+        if (!esCuadrada()) return false;
         validarTamanosBloques(tamanos, filas);
         int inicioI = 0;
         for (int bi = 0; bi < tamanos.length; bi++) {
@@ -1225,13 +1313,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final boolean esNoNegativa() {
         for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
-            if (!get(i, j).isReal() || get(i, j).re.compareTo(tolerancia.negate()) < 0) return false;
+            if (!cero(BigComplex.valueOf(get(i, j).im)) || get(i, j).re.compareTo(tolerancia.negate()) < 0) return false;
         return true;
     }
 
     public final boolean esPositivaPorEntradas() {
         for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
-            if (!get(i, j).isReal() || get(i, j).re.compareTo(tolerancia) <= 0) return false;
+            if (!cero(BigComplex.valueOf(get(i, j).im)) || get(i, j).re.compareTo(tolerancia) <= 0) return false;
         return true;
     }
 
@@ -1323,22 +1411,77 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 && Complejos.aproximadamenteIguales(determinante(), Complejos.MINUS_ONE, tolerancia, mathContext);
     }
 
+    /** Una matriz cuadrada es reducible si su grafo dirigido asociado no es fuertemente conexo. */
     public final boolean esReducible() {
         if (!esCuadrada()) return false;
-        return componentesConexas().size() > 1;
+        if (filas == 1) return false;
+        return componentesFuertementeConexas().size() > 1;
     }
 
     public final boolean esIrreducible() { return esCuadrada() && !esReducible(); }
+
+    /** Componentes fuertemente conexas del grafo dirigido de entradas no nulas (Kosaraju). */
+    public final List<List<Integer>> componentesFuertementeConexas() {
+        exigirCuadrada();
+        int n = filas;
+        boolean[] visitado = new boolean[n];
+        List<Integer> orden = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) if (!visitado[i]) dfsPostOrden(i, visitado, orden);
+        Arrays.fill(visitado, false);
+        List<List<Integer>> sccs = new ArrayList<>();
+        for (int idx = orden.size() - 1; idx >= 0; idx--) {
+            int nodo = orden.get(idx);
+            if (!visitado[nodo]) {
+                List<Integer> comp = new ArrayList<>();
+                dfsTranspuesto(nodo, visitado, comp);
+                sccs.add(List.copyOf(comp));
+            }
+        }
+        return List.copyOf(sccs);
+    }
+
+    private void dfsPostOrden(int u, boolean[] visitado, List<Integer> orden) {
+        visitado[u] = true;
+        for (int v = 0; v < filas; v++) {
+            if (!visitado[v] && !cero(get(u, v))) dfsPostOrden(v, visitado, orden);
+        }
+        orden.add(u);
+    }
+
+    private void dfsTranspuesto(int u, boolean[] visitado, List<Integer> comp) {
+        visitado[u] = true;
+        comp.add(u);
+        for (int v = 0; v < filas; v++) {
+            if (!visitado[v] && !cero(get(v, u))) dfsTranspuesto(v, visitado, comp);
+        }
+    }
+
     public final boolean conmutaCon(MatrizCompleja otra) {
+        mismaPolitica(otra);
         if (!esCuadrada() || filas != otra.filas() || otra.filas() != otra.columnas()) return false;
         return producto(otra).aproximadamenteIgual(comoEste(otra).producto(this), tolerancia);
     }
 
     public final boolean esSemejanteA(MatrizCompleja otra) {
+        mismaPolitica(otra);
         if (!esCuadrada() || filas != otra.filas() || otra.filas() != otra.columnas()) return false;
-        return Complejos.aproximadamenteIguales(traza(), comoEste(otra).traza(), tolerancia, mathContext)
-                && Complejos.aproximadamenteIguales(determinante(), comoEste(otra).determinante(), tolerancia, mathContext)
-                && rango() == comoEste(otra).rango();
+        M b = comoEste(otra);
+        if (!Complejos.aproximadamenteIguales(traza(), b.traza(), tolerancia, mathContext)
+                || !Complejos.aproximadamenteIguales(determinante(), b.determinante(), tolerancia, mathContext)
+                || rango() != b.rango()) return false;
+        BigComplex[] pA = coeficientesPolinomioCaracteristico();
+        BigComplex[] pB = b.coeficientesPolinomioCaracteristico();
+        BigDecimal tolPol = tolerancia.multiply(BigDecimal.valueOf(100), mathContext);
+        for (int i = 0; i < pA.length; i++) {
+            if (!Complejos.aproximadamenteIguales(pA[i], pB[i], tolPol, mathContext)) return false;
+        }
+        BigComplex[] mA = polinomioMinimo();
+        BigComplex[] mB = b.polinomioMinimo();
+        if (mA.length != mB.length) return false;
+        for (int i = 0; i < mA.length; i++) {
+            if (!Complejos.aproximadamenteIguales(mA[i], mB[i], tolPol, mathContext)) return false;
+        }
+        return true;
     }
 
     /** Para hermíticas, la congruencia se decide por la inercia de Sylvester. */
@@ -1419,6 +1562,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M sumarMultiploDeFila(int origen, int destino, BigComplex escalar) {
         validarIndice(origen, 0); validarIndice(destino, 0); Objects.requireNonNull(escalar);
+        if (origen == destino) throw new OperacionNoDefinidaException("La operación elemental exige filas origen y destino distintas");
         BigComplex[][] d = copiaDatos();
         for (int j = 0; j < columnas; j++)
             d[destino][j] = r(d[destino][j].add(d[origen][j].multiply(escalar, mathContext), mathContext));
@@ -1445,6 +1589,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M sumarMultiploDeColumna(int origen, int destino, BigComplex escalar) {
         validarIndice(0, origen); validarIndice(0, destino); Objects.requireNonNull(escalar);
+        if (origen == destino) throw new OperacionNoDefinidaException("La operación elemental exige columnas origen y destino distintas");
         BigComplex[][] d = copiaDatos();
         for (int i = 0; i < filas; i++)
             d[i][destino] = r(d[i][destino].add(d[i][origen].multiply(escalar, mathContext), mathContext));
@@ -1452,14 +1597,17 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M matrizElementalIntercambio(int n, int i, int j) {
+        if (n <= 0) throw new DimensionMatrizException("El orden de la matriz elemental debe ser positivo");
         return identidadInterna(n).intercambiarFilas(i, j);
     }
 
     public final M matrizElementalEscalado(int n, int fila, BigComplex escalar) {
+        if (n <= 0) throw new DimensionMatrizException("El orden de la matriz elemental debe ser positivo");
         return identidadInterna(n).multiplicarFila(fila, escalar);
     }
 
     public final M matrizElementalSuma(int n, int origen, int destino, BigComplex escalar) {
+        if (n <= 0) throw new DimensionMatrizException("El orden de la matriz elemental debe ser positivo");
         return identidadInterna(n).sumarMultiploDeFila(origen, destino, escalar);
     }
 
@@ -1482,8 +1630,87 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M eliminacionGaussJordan() { return formaEscalonadaReducida(); }
     public final M reduccionPorColumnas() { return traspuesta().formaEscalonadaReducida().traspuesta(); }
     public final M pivoteoParcial() { return eliminacion(false).matriz(); }
-    public final M pivoteoTotal() { return eliminacion(false).matriz(); }
-    public final M pivoteoEscalado() { return eliminacion(false).matriz(); }
+
+    /** Eliminación gaussiana con pivoteo total (intercambio de filas y columnas). */
+    public final M pivoteoTotal() {
+        BigComplex[][] a = copiaDatos();
+        int kMax = Math.min(filas, columnas);
+        for (int k = 0; k < kMax; k++) {
+            int mejorI = k, mejorJ = k;
+            BigDecimal mejorAbs = BigDecimal.ZERO;
+            for (int i = k; i < filas; i++) {
+                for (int j = k; j < columnas; j++) {
+                    BigDecimal abs = a[i][j].abs(mathContext);
+                    if (abs.compareTo(mejorAbs) > 0) {
+                        mejorAbs = abs;
+                        mejorI = i;
+                        mejorJ = j;
+                    }
+                }
+            }
+            if (mejorAbs.compareTo(tolerancia) <= 0) break;
+            if (mejorI != k) {
+                BigComplex[] tmp = a[k]; a[k] = a[mejorI]; a[mejorI] = tmp;
+            }
+            if (mejorJ != k) {
+                for (int i = 0; i < filas; i++) {
+                    BigComplex tmp = a[i][k]; a[i][k] = a[i][mejorJ]; a[i][mejorJ] = tmp;
+                }
+            }
+            BigComplex pivote = a[k][k];
+            for (int i = k + 1; i < filas; i++) {
+                if (cero(a[i][k])) continue;
+                BigComplex factor = a[i][k].divide(pivote, mathContext);
+                for (int j = k + 1; j < columnas; j++) {
+                    a[i][j] = r(a[i][j].subtract(factor.multiply(a[k][j], mathContext), mathContext));
+                }
+                a[i][k] = ZERO;
+            }
+        }
+        return crear(a, mathContext, tolerancia);
+    }
+
+    /** Eliminación gaussiana con pivoteo parcial escalado por la norma infinito de cada fila. */
+    public final M pivoteoEscalado() {
+        BigComplex[][] a = copiaDatos();
+        BigDecimal[] escalas = new BigDecimal[filas];
+        for (int i = 0; i < filas; i++) {
+            BigDecimal max = BigDecimal.ZERO;
+            for (int j = 0; j < columnas; j++) max = max.max(a[i][j].abs(mathContext));
+            escalas[i] = max;
+        }
+        int filaPivote = 0;
+        for (int col = 0; col < columnas && filaPivote < filas; col++) {
+            int mejor = -1;
+            BigDecimal mejorRatio = BigDecimal.ZERO;
+            for (int i = filaPivote; i < filas; i++) {
+                if (escalas[i].compareTo(tolerancia) <= 0) continue;
+                BigDecimal abs = a[i][col].abs(mathContext);
+                if (abs.compareTo(tolerancia) <= 0) continue;
+                BigDecimal ratio = abs.divide(escalas[i], mathContext);
+                if (mejor == -1 || ratio.compareTo(mejorRatio) > 0) {
+                    mejor = i;
+                    mejorRatio = ratio;
+                }
+            }
+            if (mejor == -1) continue;
+            if (mejor != filaPivote) {
+                BigComplex[] tmp = a[mejor]; a[mejor] = a[filaPivote]; a[filaPivote] = tmp;
+                BigDecimal tmpS = escalas[mejor]; escalas[mejor] = escalas[filaPivote]; escalas[filaPivote] = tmpS;
+            }
+            BigComplex pivote = a[filaPivote][col];
+            for (int i = filaPivote + 1; i < filas; i++) {
+                if (cero(a[i][col])) continue;
+                BigComplex factor = a[i][col].divide(pivote, mathContext);
+                for (int j = col + 1; j < columnas; j++) {
+                    a[i][j] = r(a[i][j].subtract(factor.multiply(a[filaPivote][j], mathContext), mathContext));
+                }
+                a[i][col] = ZERO;
+            }
+            filaPivote++;
+        }
+        return crear(a, mathContext, tolerancia);
+    }
     public final ResultadoEliminacion<M> formaEscalonadaConDetalles() { return eliminacion(false); }
 
     private ResultadoEliminacion<M> eliminacion(boolean reducida) {
@@ -1542,7 +1769,16 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final int numeroDePivotes() { return rango(); }
     public final int rango() { return formaEscalonadaConDetalles().rango(); }
     public final int rangoPorGauss() { return rango(); }
-    public final int rangoPorSVD() { return rango(); }
+    public final int rangoPorSVD() {
+        ResultadoSVD<M> svd = descomposicionSVD();
+        int k = Math.min(filas, columnas);
+        BigDecimal umbral = tolerancia.multiply(BigDecimal.valueOf(100), mathContext);
+        int r = 0;
+        for (int i = 0; i < k; i++) {
+            if (svd.sigma().get(i, i).re.compareTo(umbral) > 0) r++;
+        }
+        return r;
+    }
 
     public final int rangoPorMenores() {
         int max = Math.min(filas, columnas);
@@ -1603,8 +1839,65 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return r(s);
     }
 
-    public final BigComplex determinanteLU() { return determinanteGauss(); }
-    public final BigComplex determinanteBareiss() { return determinanteGauss(); }
+    /** Determinante mediante factorización LUP: det(A) = signo(P) · ∏ u_ii. */
+    public final BigComplex determinanteLU() {
+        exigirCuadrada();
+        try {
+            ResultadoLU<M> lu = descomposicionLUP();
+            BigComplex det = lu.signo() < 0 ? Complejos.MINUS_ONE : ONE;
+            for (int i = 0; i < filas; i++) det = r(det.multiply(lu.u().get(i, i), mathContext));
+            return det;
+        } catch (MatrizSingularException e) {
+            return ZERO;
+        }
+    }
+
+    /** Algoritmo de Bareiss libre de fracciones (identidad de Sylvester). */
+    public final BigComplex determinanteBareiss() {
+        exigirCuadrada();
+        int n = filas;
+        BigComplex[][] a = copiaDatos();
+        BigComplex prevPivote = ONE;
+        int signo = 1;
+        for (int k = 0; k < n - 1; k++) {
+            if (cero(a[k][k])) {
+                int p = k + 1;
+                while (p < n && cero(a[p][k])) p++;
+                if (p == n) return ZERO;
+                BigComplex[] tmp = a[k]; a[k] = a[p]; a[p] = tmp;
+                signo = -signo;
+            }
+            BigComplex piv = a[k][k];
+            for (int i = k + 1; i < n; i++) {
+                for (int j = k + 1; j < n; j++) {
+                    BigComplex num = a[i][j].multiply(piv, mathContext)
+                            .subtract(a[i][k].multiply(a[k][j], mathContext), mathContext);
+                    a[i][j] = r(num.divide(prevPivote, mathContext));
+                }
+            }
+            prevPivote = piv;
+        }
+        BigComplex det = a[n - 1][n - 1];
+        return r(signo < 0 ? det.negate() : det);
+    }
+
+    /** Determinante mediante Cholesky para matrices hermíticas definidas positivas: (∏ l_ii)². */
+    public final BigComplex determinanteCholesky() {
+        ResultadoLU<M> ch = descomposicionCholesky();
+        BigComplex prod = ONE;
+        for (int i = 0; i < filas; i++) prod = r(prod.multiply(ch.l().get(i, i), mathContext));
+        return r(prod.multiply(prod, mathContext));
+    }
+
+    /** Determinante mediante factorización QR de Householder: det(Q) · ∏ r_ii. */
+    public final BigComplex determinanteQR() {
+        exigirCuadrada();
+        ResultadoQR<M> qr = descomposicionQRHouseholder();
+        BigComplex prodR = ONE;
+        for (int i = 0; i < filas; i++) prodR = r(prodR.multiply(qr.r().get(i, i), mathContext));
+        if (cero(prodR)) return ZERO;
+        return r(qr.q().determinanteGauss().multiply(prodR, mathContext));
+    }
 
     public final BigComplex determinante2x2() {
         if (filas != 2 || columnas != 2) throw new DimensionMatrizException("Se requiere tamaño 2x2");
@@ -1612,9 +1905,17 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 .subtract(get(0, 1).multiply(get(1, 0), mathContext), mathContext));
     }
 
+    /** Regla directa de Sarrus de seis términos para matrices 3×3. */
     public final BigComplex determinante3x3Sarrus() {
         if (filas != 3 || columnas != 3) throw new DimensionMatrizException("Sarrus solo se define para 3x3");
-        return determinanteLaplace();
+        BigComplex p1 = get(0, 0).multiply(get(1, 1), mathContext).multiply(get(2, 2), mathContext);
+        BigComplex p2 = get(0, 1).multiply(get(1, 2), mathContext).multiply(get(2, 0), mathContext);
+        BigComplex p3 = get(0, 2).multiply(get(1, 0), mathContext).multiply(get(2, 1), mathContext);
+        BigComplex n1 = get(0, 2).multiply(get(1, 1), mathContext).multiply(get(2, 0), mathContext);
+        BigComplex n2 = get(0, 0).multiply(get(1, 2), mathContext).multiply(get(2, 1), mathContext);
+        BigComplex n3 = get(0, 1).multiply(get(1, 0), mathContext).multiply(get(2, 2), mathContext);
+        return r(p1.add(p2, mathContext).add(p3, mathContext)
+                .subtract(n1, mathContext).subtract(n2, mathContext).subtract(n3, mathContext));
     }
 
     public final M menor(int fila, int columna) {
@@ -1674,6 +1975,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M complementoSchur(int corte) { return complementoDeSchur(corte); }
 
     public final BigComplex determinantePorBloques(int corte) {
+        exigirCuadrada();
+        if (corte <= 0 || corte >= filas) throw new DimensionMatrizException("Corte de bloque inválido");
         M a = submatriz(0, corte, 0, corte);
         return r(a.determinante().multiply(complementoDeSchur(corte).determinante(), mathContext));
     }
@@ -1711,7 +2014,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return adjuntaClasica().dividirPorEscalar(det);
     }
 
-    public final M inversaLU() { return inversaGaussJordan(); }
+    /** Inversa mediante factorización LUP y sustituciones triangulares hacia adelante y hacia atrás. */
+    public final M inversaLU() {
+        ResultadoLU<M> lu = descomposicionLUP();
+        M y = lu.l().sustitucionAdelante(lu.p());
+        return lu.u().sustitucionAtras(y);
+    }
 
     public final M inversaDiagonal() {
         if (!esCuadrada() || !esDiagonal()) throw new OperacionNoDefinidaException("Se requiere matriz diagonal cuadrada");
@@ -1723,14 +2031,63 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return crear(d, mathContext, tolerancia);
     }
 
+    /** Inversa directa de una matriz triangular cuadrada mediante sustitución triangular O(n³/3). */
     public final M inversaTriangular() {
-        if (!esTriangularInferior() && !esTriangularSuperior())
-            throw new OperacionNoDefinidaException("Se requiere matriz triangular");
-        return inversaGaussJordan();
+        exigirCuadrada();
+        if (esTriangularInferior()) return sustitucionAdelante(identidadInterna(filas));
+        if (esTriangularSuperior()) return sustitucionAtras(identidadInterna(filas));
+        throw new OperacionNoDefinidaException("Se requiere matriz triangular cuadrada");
+    }
+
+    /** Inversa mediante Cholesky para matrices hermíticas definidas positivas: (L⁻¹)* · L⁻¹. */
+    public final M inversaCholesky() {
+        ResultadoLU<M> ch = descomposicionCholesky();
+        M lInv = ch.l().inversaTriangular();
+        return lInv.adjuntaHermitica().producto(lInv);
+    }
+
+    /** Inversa iterativa de Newton-Schulz: X_{k+1} = X_k · (2I - A·X_k). */
+    public final M inversaNewtonSchulz(BigDecimal tol, int maxIteraciones) {
+        exigirCuadrada();
+        Complejos.validarTolerancia(tol);
+        if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
+        if (esSingular()) throw new MatrizSingularException("La matriz es singular");
+        BigDecimal escala = normaUno().multiply(normaInfinito(), mathContext);
+        M x = adjuntaHermitica().dividirPorEscalar(escala);
+        M dosI = identidadInterna(filas).productoEscalar(BigDecimal.TWO);
+        M id = identidadInterna(filas);
+        for (int it = 0; it < maxIteraciones; it++) {
+            x = x.producto(dosI.resta(producto(x)));
+            if (producto(x).distanciaFrobenius(id).compareTo(tol) <= 0) return x;
+        }
+        throw new comun.excepciones.ConvergenciaException("Newton-Schulz no alcanzó la tolerancia");
+    }
+
+    /** Actualización de rango uno de la inversa (Sherman-Morrison): (A + u·v*)⁻¹. */
+    public final M inversaShermanMorrison(BigComplex[] u, BigComplex[] v) {
+        exigirCuadrada();
+        Objects.requireNonNull(u, "El vector u no puede ser null");
+        Objects.requireNonNull(v, "El vector v no puede ser null");
+        if (u.length != filas || v.length != filas)
+            throw new DimensionMatrizException("Los vectores deben tener longitud " + filas);
+        BigComplex[][] uCol = new BigComplex[filas][1], vCol = new BigComplex[filas][1];
+        for (int i = 0; i < filas; i++) {
+            uCol[i][0] = Objects.requireNonNull(u[i]);
+            vCol[i][0] = Objects.requireNonNull(v[i]);
+        }
+        M aInv = inversa();
+        M um = crear(uCol, mathContext, tolerancia);
+        M vm = crear(vCol, mathContext, tolerancia);
+        M aInvU = aInv.producto(um);
+        M vhAInv = vm.adjuntaHermitica().producto(aInv);
+        BigComplex gamma = ONE.add(vm.adjuntaHermitica().producto(aInvU).get(0, 0), mathContext);
+        if (cero(gamma)) throw new MatrizSingularException("La actualización A + u·v* es singular");
+        return aInv.resta(aInvU.producto(vhAInv).dividirPorEscalar(gamma));
     }
 
     public final M inversaPorBloques(int corte) {
         exigirCuadrada();
+        if (corte <= 0 || corte >= filas) throw new DimensionMatrizException("Corte de bloque inválido");
         M a = submatriz(0, corte, 0, corte), b = submatriz(0, corte, corte, columnas);
         M c = submatriz(corte, filas, 0, corte), d = submatriz(corte, filas, corte, columnas);
         M ai = a.inversa(), s = d.resta(c.producto(ai).producto(b)), si = s.inversa();
@@ -1740,7 +2097,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return ensamblarBloques(new MatrizCompleja[][]{{x11, x12}, {x21, si}});
     }
 
-    public final M inversaPorBloques() { return inversaPorBloques(filas / 2); }
+    public final M inversaPorBloques() {
+        exigirCuadrada();
+        if (filas == 1) return inversaDiagonal();
+        return inversaPorBloques(filas / 2);
+    }
 
     /**
      * Moore-Penrose mediante ecuaciones normales de rango completo. Para rango
@@ -1770,10 +2131,57 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return adjuntaHermitica().resolver(comoEste(b).adjuntaHermitica()).adjuntaHermitica();
     }
     public final M resolverAXBigualC(MatrizCompleja b, MatrizCompleja c) {
-        return inversa().producto(c).producto(comoEste(b).inversa());
+        exigirCuadrada();
+        mismaPolitica(b);
+        mismaPolitica(c);
+        M bm = comoEste(b);
+        bm.exigirCuadrada();
+        if (c.filas() != filas || c.columnas() != bm.columnas())
+            throw new DimensionMatrizException("Dimensiones incompatibles en A·X·B = C");
+        return inversa().producto(c).producto(bm.inversa());
     }
     public final M dividirPorDerecha(MatrizCompleja b) { return producto(comoEste(b).inversa()); }
     public final M dividirPorIzquierda(MatrizCompleja b) { return comoEste(b).resolver(this); }
+
+    /** Sustitución hacia adelante para sistemas L·X = B con L triangular inferior invertible. */
+    public final M sustitucionAdelante(MatrizCompleja b) {
+        exigirCuadrada();
+        mismaPolitica(b);
+        if (!esTriangularInferior()) throw new OperacionNoDefinidaException("La sustitución hacia adelante exige matriz triangular inferior");
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas, cols = b.columnas();
+        BigComplex[][] x = new BigComplex[n][cols];
+        for (int i = 0; i < n; i++) {
+            BigComplex diag = get(i, i);
+            if (cero(diag)) throw new MatrizSingularException("Diagonal nula en sustitución hacia adelante");
+            for (int c = 0; c < cols; c++) {
+                BigComplex suma = b.get(i, c);
+                for (int j = 0; j < i; j++) suma = suma.subtract(get(i, j).multiply(x[j][c], mathContext), mathContext);
+                x[i][c] = r(suma.divide(diag, mathContext));
+            }
+        }
+        return crear(x, mathContext, tolerancia);
+    }
+
+    /** Sustitución hacia atrás para sistemas U·X = B con U triangular superior invertible. */
+    public final M sustitucionAtras(MatrizCompleja b) {
+        exigirCuadrada();
+        mismaPolitica(b);
+        if (!esTriangularSuperior()) throw new OperacionNoDefinidaException("La sustitución hacia atrás exige matriz triangular superior");
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas, cols = b.columnas();
+        BigComplex[][] x = new BigComplex[n][cols];
+        for (int i = n - 1; i >= 0; i--) {
+            BigComplex diag = get(i, i);
+            if (cero(diag)) throw new MatrizSingularException("Diagonal nula en sustitución hacia atrás");
+            for (int c = 0; c < cols; c++) {
+                BigComplex suma = b.get(i, c);
+                for (int j = i + 1; j < n; j++) suma = suma.subtract(get(i, j).multiply(x[j][c], mathContext), mathContext);
+                x[i][c] = r(suma.divide(diag, mathContext));
+            }
+        }
+        return crear(x, mathContext, tolerancia);
+    }
 
     public final M resolver(BigComplex[] b) {
         Objects.requireNonNull(b);
@@ -1790,18 +2198,136 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return resultado.solucionParticular();
     }
 
-    public final M resolverPorGauss(MatrizCompleja b) { return resolver(b); }
-    public final M resolverPorGaussJordan(MatrizCompleja b) { return resolver(b); }
-    public final M resolverPorLU(MatrizCompleja b) { return resolver(b); }
+    /** Resolución de sistemas cuadrados compatibles determinados por eliminación gaussiana con pivoteo parcial y sustitución atrás. */
+    public final M resolverPorGauss(MatrizCompleja b) {
+        exigirCuadrada();
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas, m = b.columnas();
+        BigComplex[][] aug = new BigComplex[n][n + m];
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) aug[i][j] = get(i, j);
+            for (int j = 0; j < m; j++) aug[i][n + j] = b.get(i, j);
+        }
+        for (int k = 0; k < n; k++) {
+            int p = k;
+            for (int i = k + 1; i < n; i++)
+                if (aug[i][k].abs(mathContext).compareTo(aug[p][k].abs(mathContext)) > 0) p = i;
+            if (cero(aug[p][k])) throw new MatrizSingularException("Sistema singular en eliminación de Gauss");
+            if (p != k) { BigComplex[] tmp = aug[k]; aug[k] = aug[p]; aug[p] = tmp; }
+            BigComplex piv = aug[k][k];
+            for (int i = k + 1; i < n; i++) {
+                if (cero(aug[i][k])) continue;
+                BigComplex f = aug[i][k].divide(piv, mathContext);
+                for (int j = k + 1; j < n + m; j++)
+                    aug[i][j] = r(aug[i][j].subtract(f.multiply(aug[k][j], mathContext), mathContext));
+                aug[i][k] = ZERO;
+            }
+        }
+        BigComplex[][] x = new BigComplex[n][m];
+        for (int i = n - 1; i >= 0; i--) {
+            for (int c = 0; c < m; c++) {
+                BigComplex s = aug[i][n + c];
+                for (int j = i + 1; j < n; j++) s = s.subtract(aug[i][j].multiply(x[j][c], mathContext), mathContext);
+                x[i][c] = r(s.divide(aug[i][i], mathContext));
+            }
+        }
+        return crear(x, mathContext, tolerancia);
+    }
+
+    /** Resolución directa de sistemas cuadrados determinados mediante Gauss-Jordan sobre [A | B]. */
+    public final M resolverPorGaussJordan(MatrizCompleja b) {
+        exigirCuadrada();
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas, m = b.columnas();
+        BigComplex[][] aug = new BigComplex[n][n + m];
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) aug[i][j] = get(i, j);
+            for (int j = 0; j < m; j++) aug[i][n + j] = b.get(i, j);
+        }
+        for (int k = 0; k < n; k++) {
+            int p = k;
+            for (int i = k + 1; i < n; i++)
+                if (aug[i][k].abs(mathContext).compareTo(aug[p][k].abs(mathContext)) > 0) p = i;
+            if (cero(aug[p][k])) throw new MatrizSingularException("Sistema singular en Gauss-Jordan");
+            if (p != k) { BigComplex[] tmp = aug[k]; aug[k] = aug[p]; aug[p] = tmp; }
+            BigComplex piv = aug[k][k];
+            for (int j = k; j < n + m; j++) aug[k][j] = r(aug[k][j].divide(piv, mathContext));
+            for (int i = 0; i < n; i++) {
+                if (i == k || cero(aug[i][k])) continue;
+                BigComplex f = aug[i][k];
+                for (int j = k; j < n + m; j++)
+                    aug[i][j] = r(aug[i][j].subtract(f.multiply(aug[k][j], mathContext), mathContext));
+                aug[i][k] = ZERO;
+            }
+        }
+        BigComplex[][] x = new BigComplex[n][m];
+        for (int i = 0; i < n; i++) System.arraycopy(aug[i], n, x[i], 0, m);
+        return crear(x, mathContext, tolerancia);
+    }
+
+    /** Resolución de sistemas cuadrados mediante factorización LUP y sustituciones triangulares. */
+    public final M resolverPorLU(MatrizCompleja b) {
+        exigirCuadrada();
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        ResultadoLU<M> lu = descomposicionLUP();
+        M y = lu.l().sustitucionAdelante(lu.p().producto(b));
+        return lu.u().sustitucionAtras(y);
+    }
+
     public final M resolverPorQR(MatrizCompleja b) { return minimosCuadradosQR(b); }
 
+    /** Resolución de sistemas hermíticos definidos positivos mediante Cholesky (L·y=b, L*·x=y). */
     public final M resolverPorCholesky(MatrizCompleja b) {
-        if (!esDefinidaPositiva()) throw new NoDefinidaPositivaException("Cholesky exige definitud positiva");
-        return resolver(b);
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        ResultadoLU<M> ch = descomposicionCholesky();
+        M y = ch.l().sustitucionAdelante(b);
+        return ch.u().sustitucionAtras(y);
+    }
+
+    /** Algoritmo de Thomas (TDMA) en O(n) para sistemas lineales tridiagonales. */
+    public final M resolverThomas(MatrizCompleja b) {
+        exigirCuadrada();
+        mismaPolitica(b);
+        if (!esTridiagonal()) throw new OperacionNoDefinidaException("El algoritmo de Thomas exige matriz tridiagonal");
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas, m = b.columnas();
+        if (n == 1) {
+            if (cero(get(0, 0))) throw new MatrizSingularException("Pivote nulo en Thomas");
+            return comoEste(b).dividirPorEscalar(get(0, 0));
+        }
+        BigComplex[] cPrima = new BigComplex[n - 1];
+        BigComplex[][] dPrima = new BigComplex[n][m];
+        BigComplex denom = get(0, 0);
+        if (cero(denom)) throw new MatrizSingularException("Pivote nulo en algoritmo de Thomas");
+        cPrima[0] = r(get(0, 1).divide(denom, mathContext));
+        for (int col = 0; col < m; col++) dPrima[0][col] = r(b.get(0, col).divide(denom, mathContext));
+        for (int i = 1; i < n; i++) {
+            BigComplex ai = get(i, i - 1);
+            denom = r(get(i, i).subtract(ai.multiply(cPrima[i - 1], mathContext), mathContext));
+            if (cero(denom)) throw new MatrizSingularException("Pivote nulo en algoritmo de Thomas");
+            if (i < n - 1) cPrima[i] = r(get(i, i + 1).divide(denom, mathContext));
+            for (int col = 0; col < m; col++) {
+                dPrima[i][col] = r(b.get(i, col).subtract(ai.multiply(dPrima[i - 1][col], mathContext), mathContext)
+                        .divide(denom, mathContext));
+            }
+        }
+        BigComplex[][] x = new BigComplex[n][m];
+        System.arraycopy(dPrima[n - 1], 0, x[n - 1], 0, m);
+        for (int i = n - 2; i >= 0; i--) {
+            for (int col = 0; col < m; col++) {
+                x[i][col] = r(dPrima[i][col].subtract(cPrima[i].multiply(x[i + 1][col], mathContext), mathContext));
+            }
+        }
+        return crear(x, mathContext, tolerancia);
     }
 
     public final M resolverPorCramer(MatrizCompleja b) {
         exigirCuadrada();
+        mismaPolitica(b);
         if (b.columnas() != 1 || b.filas() != filas) throw new DimensionMatrizException("Cramer exige un vector columna");
         BigComplex det = determinante();
         if (cero(det)) throw new MatrizSingularException("Cramer exige determinante no nulo");
@@ -1847,13 +2373,35 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M matrizAmpliada(MatrizCompleja b) { return concatenarHorizontal(b); }
     public final M solucionParticular(MatrizCompleja b) { return discutirSistema(b).solucionParticular(); }
     public final List<M> baseSolucionesHomogeneas() { return baseNucleo(); }
-    public final M minimosCuadrados(MatrizCompleja b) { return pseudoinversaMoorePenrose().producto(b); }
-    public final M minimosCuadradosQR(MatrizCompleja b) {
-        ResultadoQR<M> qr = descomposicionQRGramSchmidtModificado();
-        return qr.r().resolver(qr.q().adjuntaHermitica().producto(b));
+    public final M minimosCuadrados(MatrizCompleja b) {
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        return pseudoinversaMoorePenrose().producto(b);
     }
-    public final M minimosCuadradosSVD(MatrizCompleja b) { return minimosCuadrados(b); }
+    public final M minimosCuadradosQR(MatrizCompleja b) {
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        ResultadoQR<M> qr = descomposicionQRHouseholder();
+        return qr.r().sustitucionAtras(qr.q().adjuntaHermitica().producto(b));
+    }
+    /** Mínimos cuadrados de norma mínima mediante SVD: x = V · Σ⁺ · U* · b. */
+    public final M minimosCuadradosSVD(MatrizCompleja b) {
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        ResultadoSVD<M> svd = descomposicionSVD();
+        int k = svd.sigma().filas();
+        BigDecimal umbral = tolerancia.multiply(BigDecimal.valueOf(100), mathContext);
+        BigComplex[][] sInv = nuevosDatos(k, k, ZERO);
+        for (int i = 0; i < k; i++) {
+            BigComplex s = svd.sigma().get(i, i);
+            if (s.re.compareTo(umbral) > 0) sInv[i][i] = s.reciprocal(mathContext);
+        }
+        M sPinv = crear(sInv, mathContext, tolerancia);
+        return svd.v().producto(sPinv).producto(svd.u().adjuntaHermitica()).producto(b);
+    }
     public final M ecuacionesNormales(MatrizCompleja b) {
+        mismaPolitica(b);
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
         return adjuntaHermitica().producto(this).resolver(adjuntaHermitica().producto(b));
     }
     public final M resolverConPseudoinversa(MatrizCompleja b) { return minimosCuadrados(b); }
@@ -1958,23 +2506,35 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final BigDecimal normaEspectral() {
-        M gram = adjuntaHermitica().producto(this);
-        return gram.valorPropioDominante().abs(mathContext).sqrt(mathContext);
+        if (esNula()) return BigDecimal.ZERO;
+        ResultadoSVD<M> svd = descomposicionSVD();
+        return svd.sigma().get(0, 0).re.max(BigDecimal.ZERO);
     }
 
     public final BigDecimal normaDos() { return normaEspectral(); }
+
+    /** Norma nuclear (o de traza): suma exacta de los valores singulares ∑ σ_i(A). */
     public final BigDecimal normaNuclear() {
-        // Para matrices hermíticas semidefinidas, suma exacta de singulares; cota
-        // certificada por Frobenius en el caso general.
-        return normaFrobenius().multiply(BigDecimal.valueOf(Math.sqrt(Math.min(filas, columnas))), mathContext);
+        if (esNula()) return BigDecimal.ZERO;
+        ResultadoSVD<M> svd = descomposicionSVD();
+        int k = Math.min(filas, columnas);
+        BigDecimal suma = BigDecimal.ZERO;
+        for (int i = 0; i < k; i++) suma = suma.add(svd.sigma().get(i, i).re.max(BigDecimal.ZERO), mathContext);
+        return suma;
     }
-    public final BigDecimal radioEspectral() { exigirCuadrada(); return valorPropioDominante().abs(mathContext); }
+
+    public final BigDecimal radioEspectral() {
+        exigirCuadrada();
+        if (esNula()) return BigDecimal.ZERO;
+        return valorPropioDominante().abs(mathContext);
+    }
     public final BigDecimal numeroDeCondicionUno() { return normaUno().multiply(pseudoinversaMoorePenrose().normaUno(), mathContext); }
     public final BigDecimal numeroDeCondicionInfinito() { return normaInfinito().multiply(pseudoinversaMoorePenrose().normaInfinito(), mathContext); }
     public final BigDecimal numeroDeCondicionDos() { return normaDos().multiply(pseudoinversaMoorePenrose().normaDos(), mathContext); }
     public final BigDecimal distanciaFrobenius(MatrizCompleja otra) { return resta(otra).normaFrobenius(); }
 
     public final BigDecimal anguloFrobenius(MatrizCompleja otra) {
+        mismasDimensiones(otra);
         BigDecimal den = normaFrobenius().multiply(comoEste(otra).normaFrobenius(), mathContext);
         if (den.signum() == 0) throw new DivisionPorCeroException("Ángulo indefinido para la matriz nula");
         BigDecimal cos = productoFrobenius(otra).re.divide(den, mathContext).max(BigDecimal.ONE.negate()).min(BigDecimal.ONE);
@@ -1982,6 +2542,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final BigComplex cocienteDeRayleigh(BigComplex[] vector) {
+        exigirCuadrada();
         BigComplex den = productoInterior(vector, vector);
         if (cero(den)) throw new DivisionPorCeroException("Vector nulo");
         return formaSesquilineal(vector, vector).divide(den, mathContext);
@@ -2036,8 +2597,95 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoQR<M> descomposicionQRGramSchmidt() { return qr(false); }
     public final ResultadoQR<M> descomposicionQRGramSchmidtModificado() { return qr(true); }
-    public final ResultadoQR<M> descomposicionQRHouseholder() { return qr(true); }
-    public final ResultadoQR<M> descomposicionQRGivens() { return qr(true); }
+
+    /** Factorización QR reducida mediante reflexiones complejas de Householder. */
+    public final ResultadoQR<M> descomposicionQRHouseholder() {
+        int m = filas, n = columnas, kmax = Math.min(m, n);
+        BigComplex[][] rr = copiaDatos();
+        BigComplex[][] qFull = nuevosDatos(m, m, ZERO);
+        for (int i = 0; i < m; i++) qFull[i][i] = ONE;
+        for (int k = 0; k < kmax; k++) {
+            int len = m - k;
+            BigComplex[] x = new BigComplex[len];
+            for (int i = 0; i < len; i++) x[i] = rr[k + i][k];
+            BigDecimal normaX = normaVector(x);
+            if (normaX.compareTo(tolerancia) <= 0) continue;
+            BigComplex fase = cero(x[0]) ? ONE : x[0].divide(x[0].abs(mathContext), mathContext);
+            BigComplex[] v = x.clone();
+            v[0] = r(v[0].add(fase.multiply(normaX, mathContext), mathContext));
+            BigDecimal normaV = normaVector(v);
+            if (normaV.compareTo(tolerancia) <= 0) continue;
+            for (int i = 0; i < len; i++) v[i] = r(v[i].divide(normaV, mathContext));
+            // Aplicar H = I - 2 v v* por la izquierda a R[k..m-1][k..n-1]
+            for (int j = k; j < n; j++) {
+                BigComplex dot = ZERO;
+                for (int i = 0; i < len; i++) dot = dot.add(v[i].conjugate().multiply(rr[k + i][j], mathContext), mathContext);
+                BigComplex dosDot = r(dot.multiply(BigDecimal.TWO, mathContext));
+                for (int i = 0; i < len; i++)
+                    rr[k + i][j] = r(rr[k + i][j].subtract(v[i].multiply(dosDot, mathContext), mathContext));
+            }
+            for (int i = k + 1; i < m; i++) rr[i][k] = ZERO;
+            // Aplicar H por la derecha a Q[:, k..m-1]
+            for (int i = 0; i < m; i++) {
+                BigComplex dot = ZERO;
+                for (int j = 0; j < len; j++) dot = dot.add(qFull[i][k + j].multiply(v[j], mathContext), mathContext);
+                BigComplex dosDot = r(dot.multiply(BigDecimal.TWO, mathContext));
+                for (int j = 0; j < len; j++)
+                    qFull[i][k + j] = r(qFull[i][k + j].subtract(dosDot.multiply(v[j].conjugate(), mathContext), mathContext));
+            }
+            // Normalizar la diagonal de R a real no negativa
+            BigComplex diag = rr[k][k];
+            if (!cero(diag)) {
+                BigComplex signo = diag.divide(diag.abs(mathContext), mathContext);
+                BigComplex signoConj = signo.conjugate();
+                for (int j = k; j < n; j++) rr[k][j] = r(rr[k][j].multiply(signoConj, mathContext));
+                for (int i = 0; i < m; i++) qFull[i][k] = r(qFull[i][k].multiply(signo, mathContext));
+            }
+        }
+        BigComplex[][] qRed = subArreglo(qFull, 0, m, 0, kmax);
+        BigComplex[][] rRed = subArreglo(rr, 0, kmax, 0, n);
+        M qm = crear(qRed, mathContext, tolerancia), rm = crear(rRed, mathContext, tolerancia);
+        return new ResultadoQR<>(qm, rm, distanciaFrobenius(qm.producto(rm)),
+                qm.adjuntaHermitica().producto(qm).distanciaFrobenius(identidadInterna(kmax)));
+    }
+
+    /** Factorización QR reducida mediante rotaciones unitarias complejas de Givens. */
+    public final ResultadoQR<M> descomposicionQRGivens() {
+        int m = filas, n = columnas, kmax = Math.min(m, n);
+        BigComplex[][] rr = copiaDatos();
+        BigComplex[][] qFull = nuevosDatos(m, m, ZERO);
+        for (int i = 0; i < m; i++) qFull[i][i] = ONE;
+        for (int k = 0; k < kmax; k++) {
+            for (int i = m - 1; i > k; i--) {
+                BigComplex a = rr[k][k], b = rr[i][k];
+                if (cero(b)) continue;
+                BigDecimal rad = a.absSquare(mathContext).add(b.absSquare(mathContext), mathContext).sqrt(mathContext);
+                BigComplex g00 = r(a.conjugate().divide(rad, mathContext));
+                BigComplex g01 = r(b.conjugate().divide(rad, mathContext));
+                BigComplex g10 = r(b.negate().divide(rad, mathContext));
+                BigComplex g11 = r(a.divide(rad, mathContext));
+                for (int j = k; j < n; j++) {
+                    BigComplex rkj = rr[k][j], rij = rr[i][j];
+                    rr[k][j] = r(g00.multiply(rkj, mathContext).add(g01.multiply(rij, mathContext), mathContext));
+                    rr[i][j] = r(g10.multiply(rkj, mathContext).add(g11.multiply(rij, mathContext), mathContext));
+                }
+                rr[i][k] = ZERO;
+                // Q <- Q * G*
+                BigComplex s00 = g00.conjugate(), s01 = g10.conjugate();
+                BigComplex s10 = g01.conjugate(), s11 = g11.conjugate();
+                for (int row = 0; row < m; row++) {
+                    BigComplex qrk = qFull[row][k], qri = qFull[row][i];
+                    qFull[row][k] = r(qrk.multiply(s00, mathContext).add(qri.multiply(s10, mathContext), mathContext));
+                    qFull[row][i] = r(qrk.multiply(s01, mathContext).add(qri.multiply(s11, mathContext), mathContext));
+                }
+            }
+        }
+        BigComplex[][] qRed = subArreglo(qFull, 0, m, 0, kmax);
+        BigComplex[][] rRed = subArreglo(rr, 0, kmax, 0, n);
+        M qm = crear(qRed, mathContext, tolerancia), rm = crear(rRed, mathContext, tolerancia);
+        return new ResultadoQR<>(qm, rm, distanciaFrobenius(qm.producto(rm)),
+                qm.adjuntaHermitica().producto(qm).distanciaFrobenius(identidadInterna(kmax)));
+    }
 
     private ResultadoQR<M> qr(boolean modificado) {
         int m = filas, n = columnas, kmax = Math.min(m, n);
@@ -2103,17 +2751,34 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 distanciaFrobenius(lm.producto(lm.adjuntaHermitica())));
     }
 
+    /**
+     * Factorización LDL^H directa para matrices hermíticas (definidas o indefinidas)
+     * con menores principales líderes no nulos.
+     */
     public final ResultadoLU<M> descomposicionLDLH() {
-        ResultadoLU<M> ch = descomposicionCholesky();
-        BigComplex[][] l = ch.l().getMatriz();
-        BigComplex[][] d = nuevosDatos(filas, filas, ZERO);
-        for (int i = 0; i < filas; i++) {
-            d[i][i] = l[i][i].multiply(l[i][i].conjugate(), mathContext);
-            BigComplex diag = l[i][i];
-            for (int j = i; j < filas; j++) l[j][i] = l[j][i].divide(diag, mathContext);
+        if (!esHermitica()) throw new MatrizNoHermiticaException("LDL^H exige matriz hermítica");
+        int n = filas;
+        BigComplex[][] l = nuevosDatos(n, n, ZERO);
+        BigComplex[][] d = nuevosDatos(n, n, ZERO);
+        for (int i = 0; i < n; i++) l[i][i] = ONE;
+        for (int j = 0; j < n; j++) {
+            BigComplex sumaD = ZERO;
+            for (int k = 0; k < j; k++) {
+                sumaD = sumaD.add(l[j][k].multiply(l[j][k].conjugate(), mathContext).multiply(d[k][k], mathContext), mathContext);
+            }
+            BigComplex dj = r(get(j, j).subtract(sumaD, mathContext));
+            if (cero(dj)) throw new OperacionNoDefinidaException("Pivote nulo en factorización LDL^H");
+            d[j][j] = BigComplex.valueOf(dj.re);
+            for (int i = j + 1; i < n; i++) {
+                BigComplex sumaL = ZERO;
+                for (int k = 0; k < j; k++) {
+                    sumaL = sumaL.add(l[i][k].multiply(l[j][k].conjugate(), mathContext).multiply(d[k][k], mathContext), mathContext);
+                }
+                l[i][j] = r(get(i, j).subtract(sumaL, mathContext).divide(d[j][j], mathContext));
+            }
         }
         M lm = crear(l, mathContext, tolerancia), dm = crear(d, mathContext, tolerancia);
-        return new ResultadoLU<>(identidadInterna(filas), lm, dm, 1,
+        return new ResultadoLU<>(identidadInterna(n), lm, dm, 1,
                 distanciaFrobenius(lm.producto(dm).producto(lm.adjuntaHermitica())));
     }
 
@@ -2122,10 +2787,16 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo inválido");
         BigComplex[][] inicial = nuevosDatos(filas, 1, ONE);
         M v = crear(inicial, mathContext, tolerancia).normalizarColumnas();
+        if (esNula()) return new ResultadoAutovalor<>(ZERO, v, 0, BigDecimal.ZERO, true);
         BigComplex lambda = ZERO;
         BigDecimal residuo = new BigDecimal("1E100");
         for (int it = 1; it <= maxIteraciones; it++) {
-            M w = producto(v), vn = w.normalizarColumnas();
+            M w = producto(v);
+            BigDecimal normaW = w.normaFrobenius();
+            if (normaW.compareTo(tolerancia) <= 0) {
+                return new ResultadoAutovalor<>(ZERO, v, it, normaW, true);
+            }
+            M vn = w.dividirPorEscalar(normaW);
             lambda = vn.adjuntaHermitica().producto(producto(vn)).get(0, 0);
             residuo = producto(vn).resta(vn.productoEscalar(lambda)).normaFrobenius();
             v = vn;
@@ -2151,18 +2822,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M algoritmoQRParaAutovalores(BigDecimal tol, int maxIteraciones) {
         exigirCuadrada();
+        Complejos.validarTolerancia(tol);
+        if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
         M a = comoEste(this);
         for (int it = 0; it < maxIteraciones; it++) {
-            ResultadoQR<M> qr;
-            try {
-                qr = a.descomposicionQRGramSchmidtModificado();
-            } catch (OperacionNoDefinidaException e) {
-                BigDecimal shift = BigDecimal.ONE.scaleByPowerOfTen(-Math.max(2, mathContext.getPrecision() / 2));
-                a = a.suma(identidadInterna(filas).productoEscalar(shift));
-                qr = a.descomposicionQRGramSchmidtModificado();
-                a = qr.r().producto(qr.q()).resta(identidadInterna(filas).productoEscalar(shift));
-                continue;
-            }
+            ResultadoQR<M> qr = a.descomposicionQRHouseholder();
             a = qr.r().producto(qr.q());
             BigDecimal fuera = a.resta(a.diagonalizada()).normaFrobenius();
             if (fuera.compareTo(tol) <= 0) break;
@@ -2214,16 +2878,23 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final int multiplicidadAlgebraica(BigComplex lambda) {
+        exigirCuadrada();
+        Objects.requireNonNull(lambda, "El autovalor no puede ser null");
         int n = 0;
-        for (BigComplex v : autovalores()) if (Complejos.aproximadamenteIguales(v, lambda, tolerancia, mathContext)) n++;
+        BigDecimal tolAgrup = tolerancia.multiply(BigDecimal.valueOf(100), mathContext);
+        for (BigComplex v : autovalores()) if (Complejos.aproximadamenteIguales(v, lambda, tolAgrup, mathContext)) n++;
         return n;
     }
 
     public final int multiplicidadGeometrica(BigComplex lambda) {
+        exigirCuadrada();
+        Objects.requireNonNull(lambda, "El autovalor no puede ser null");
         return resta(identidadInterna(filas).productoEscalar(lambda)).nulidad();
     }
 
     public final List<M> autovectoresGeneralizados(BigComplex lambda) {
+        exigirCuadrada();
+        Objects.requireNonNull(lambda, "El autovalor no puede ser null");
         List<M> salida = new ArrayList<>();
         M n = resta(identidadInterna(filas).productoEscalar(lambda));
         for (int k = 1; k <= filas; k++) {
@@ -2234,10 +2905,27 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final List<List<M>> cadenasDeJordan() {
+        exigirCuadrada();
         List<List<M>> cadenas = new ArrayList<>();
-        for (BigComplex lambda : new LinkedHashSet<>(autovalores()))
+        for (BigComplex lambda : autovaloresUnicos())
             cadenas.add(List.copyOf(autovectoresGeneralizados(lambda)));
         return List.copyOf(cadenas);
+    }
+
+    private List<BigComplex> autovaloresUnicos() {
+        List<BigComplex> unicos = new ArrayList<>();
+        BigDecimal tolAgrup = tolerancia.multiply(BigDecimal.valueOf(100), mathContext);
+        for (BigComplex lambda : autovalores()) {
+            boolean existe = false;
+            for (BigComplex u : unicos) {
+                if (Complejos.aproximadamenteIguales(u, lambda, tolAgrup, mathContext)) {
+                    existe = true;
+                    break;
+                }
+            }
+            if (!existe) unicos.add(lambda);
+        }
+        return unicos;
     }
 
     public final List<List<M>> cadenasJordan() { return cadenasDeJordan(); }
@@ -2256,7 +2944,33 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final String polinomioCaracteristico() { return Arrays.toString(coeficientesPolinomioCaracteristico()); }
-    public final BigComplex[] polinomioMinimo() { return coeficientesPolinomioCaracteristico(); }
+
+    /**
+     * Polinomio mínimo mónico (en orden descendente de potencias): menor grado d >= 1
+     * tal que A^d + c_{d-1} A^{d-1} + ... + c_0 I = 0.
+     */
+    public final BigComplex[] polinomioMinimo() {
+        exigirCuadrada();
+        int n = filas;
+        List<M> potencias = new ArrayList<>(n + 1);
+        potencias.add(identidadInterna(n));
+        for (int d = 1; d <= n; d++) {
+            M siguiente = potencias.get(d - 1).producto(this);
+            List<M> cols = new ArrayList<>(d);
+            for (int k = 0; k < d; k++) cols.add(potencias.get(k).vectorizarPorColumnas());
+            M base = ensamblarColumnas(cols);
+            M objetivo = siguiente.vectorizarPorColumnas().opuesta();
+            ResultadoSistema<M> disc = base.discutirSistema(objetivo);
+            if (disc.tipo() != TipoSolucion.NINGUNA) {
+                BigComplex[] coefs = new BigComplex[d + 1];
+                coefs[0] = ONE;
+                for (int k = 0; k < d; k++) coefs[d - k] = r(disc.solucionParticular().get(k, 0));
+                return coefs;
+            }
+            potencias.add(siguiente);
+        }
+        return coeficientesPolinomioCaracteristico();
+    }
 
     /** Coeficientes en orden descendente. */
     public final M evaluarPolinomio(BigComplex... coeficientes) {
@@ -2269,12 +2983,77 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final boolean verificarCayleyHamilton() { return evaluarPolinomio(coeficientesPolinomioCaracteristico()).esNula(); }
-    public final M potenciaPorCayleyHamilton(int exponente) { return potenciaRapida(exponente); }
+
+    /**
+     * Calcula A^exponente reduciendo x^exponente módulo el polinomio característico p_A(x)
+     * en el anillo C[x]/(p_A(x)) y evaluando el polinomio residuo de grado < n.
+     */
+    public final M potenciaPorCayleyHamilton(int exponente) {
+        exigirCuadrada();
+        if (exponente < 0) {
+            M inv = inversa();
+            if (exponente == Integer.MIN_VALUE) {
+                return inv.potenciaPorCayleyHamilton(Integer.MAX_VALUE).producto(inv);
+            }
+            return inv.potenciaPorCayleyHamilton(-exponente);
+        }
+        int n = filas;
+        if (exponente < n) return potenciaRapida(exponente);
+        BigComplex[] pDesc = coeficientesPolinomioCaracteristico();
+        // Representación ascendente del polinomio residuo: r[k] es el coeficiente de x^k
+        BigComplex[] res = new BigComplex[n];
+        BigComplex[] base = new BigComplex[n];
+        Arrays.fill(res, ZERO);
+        Arrays.fill(base, ZERO);
+        res[0] = ONE;
+        if (n == 1) {
+            BigComplex raiz = pDesc[1].negate();
+            BigComplex val = ONE;
+            int e = exponente;
+            BigComplex f = raiz;
+            while (e > 0) {
+                if ((e & 1) == 1) val = r(val.multiply(f, mathContext));
+                e >>>= 1;
+                if (e > 0) f = r(f.multiply(f, mathContext));
+            }
+            return identidadInterna(1).productoEscalar(val);
+        }
+        base[1] = ONE;
+        int e = exponente;
+        while (e > 0) {
+            if ((e & 1) == 1) res = multiplicarPolinomiosModulo(res, base, pDesc);
+            e >>>= 1;
+            if (e > 0) base = multiplicarPolinomiosModulo(base, base, pDesc);
+        }
+        BigComplex[] desc = new BigComplex[n];
+        for (int k = 0; k < n; k++) desc[k] = res[n - 1 - k];
+        return evaluarPolinomio(desc);
+    }
+
+    private BigComplex[] multiplicarPolinomiosModulo(BigComplex[] a, BigComplex[] b, BigComplex[] modDesc) {
+        int n = a.length;
+        BigComplex[] prod = new BigComplex[2 * n - 1];
+        Arrays.fill(prod, ZERO);
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                prod[i + j] = r(prod[i + j].add(a[i].multiply(b[j], mathContext), mathContext));
+            }
+        }
+        for (int grado = 2 * n - 2; grado >= n; grado--) {
+            BigComplex lider = prod[grado];
+            if (cero(lider)) continue;
+            prod[grado] = ZERO;
+            for (int j = 1; j <= n; j++) {
+                prod[grado - j] = r(prod[grado - j].subtract(lider.multiply(modDesc[j], mathContext), mathContext));
+            }
+        }
+        return Arrays.copyOf(prod, n);
+    }
 
     public final boolean esDiagonalizable() {
         if (!esCuadrada()) return false;
         int suma = 0;
-        for (BigComplex lambda : new LinkedHashSet<>(autovalores())) suma += multiplicidadGeometrica(lambda);
+        for (BigComplex lambda : autovaloresUnicos()) suma += multiplicidadGeometrica(lambda);
         return suma == filas;
     }
 
@@ -2283,9 +3062,89 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoDiagonalizacion<M> diagonalizar() { return diagonalizacion(); }
 
+    /**
+     * Algoritmo clásico de Jacobi para diagonalización unitaria de matrices hermíticas
+     * (y ortogonal si es real simétrica). Garantiza vectores propios ortonormales incluso
+     * con autovalores repetidos o nulos.
+     */
+    public final ResultadoDiagonalizacion<M> diagonalizacionJacobi(BigDecimal tol, int maxIteraciones) {
+        if (!esHermitica()) throw new MatrizNoHermiticaException("Jacobi espectral exige matriz hermítica");
+        Complejos.validarTolerancia(tol);
+        if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
+        int n = filas;
+        BigComplex[][] a = copiaDatos();
+        BigComplex[][] v = nuevosDatos(n, n, ZERO);
+        for (int i = 0; i < n; i++) v[i][i] = ONE;
+        for (int it = 0; it < maxIteraciones; it++) {
+            int p = 0, q = 0;
+            BigDecimal maxOff = BigDecimal.ZERO;
+            for (int i = 0; i < n; i++) {
+                for (int j = i + 1; j < n; j++) {
+                    BigDecimal mag = a[i][j].abs(mathContext);
+                    if (mag.compareTo(maxOff) > 0) {
+                        maxOff = mag;
+                        p = i;
+                        q = j;
+                    }
+                }
+            }
+            if (maxOff.compareTo(tol) <= 0) break;
+            BigComplex apq = a[p][q];
+            BigDecimal absApq = apq.abs(mathContext);
+            BigComplex fase = r(apq.divide(absApq, mathContext));
+            BigComplex faseConj = fase.conjugate();
+            BigDecimal app = a[p][p].re;
+            BigDecimal aqq = a[q][q].re;
+            BigDecimal tau = aqq.subtract(app, mathContext).divide(absApq.multiply(BigDecimal.TWO, mathContext), mathContext);
+            BigDecimal raiz = BigDecimal.ONE.add(tau.multiply(tau, mathContext), mathContext).sqrt(mathContext);
+            BigDecimal denom = tau.abs().add(raiz, mathContext);
+            BigDecimal t = tau.signum() < 0 ? BigDecimal.ONE.negate().divide(denom, mathContext)
+                    : BigDecimal.ONE.divide(denom, mathContext);
+            BigDecimal c = BigDecimal.ONE.divide(BigDecimal.ONE.add(t.multiply(t, mathContext), mathContext).sqrt(mathContext), mathContext);
+            BigDecimal s = t.multiply(c, mathContext);
+            BigComplex sFase = r(fase.multiply(s, mathContext));
+            BigComplex sFaseConj = r(faseConj.multiply(s, mathContext));
+            // A <- J* A (filas p y q)
+            for (int j = 0; j < n; j++) {
+                BigComplex apj = a[p][j], aqj = a[q][j];
+                a[p][j] = r(apj.multiply(c, mathContext).subtract(sFase.multiply(aqj, mathContext), mathContext));
+                a[q][j] = r(sFaseConj.multiply(apj, mathContext).add(aqj.multiply(c, mathContext), mathContext));
+            }
+            // A <- A J (columnas p y q)
+            for (int i = 0; i < n; i++) {
+                BigComplex aip = a[i][p], aiq = a[i][q];
+                a[i][p] = r(aip.multiply(c, mathContext).subtract(aiq.multiply(sFaseConj, mathContext), mathContext));
+                a[i][q] = r(aip.multiply(sFase, mathContext).add(aiq.multiply(c, mathContext), mathContext));
+            }
+            a[p][q] = ZERO;
+            a[q][p] = ZERO;
+            a[p][p] = BigComplex.valueOf(a[p][p].re);
+            a[q][q] = BigComplex.valueOf(a[q][q].re);
+            // V <- V J
+            for (int i = 0; i < n; i++) {
+                BigComplex vip = v[i][p], viq = v[i][q];
+                v[i][p] = r(vip.multiply(c, mathContext).subtract(viq.multiply(sFaseConj, mathContext), mathContext));
+                v[i][q] = r(vip.multiply(sFase, mathContext).add(viq.multiply(c, mathContext), mathContext));
+            }
+        }
+        BigComplex[][] dd = nuevosDatos(n, n, ZERO);
+        List<BigComplex> vals = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            dd[i][i] = BigComplex.valueOf(a[i][i].re);
+            vals.add(dd[i][i]);
+        }
+        M pm = crear(v, mathContext, tolerancia);
+        M dm = crear(dd, mathContext, tolerancia);
+        M pi = pm.adjuntaHermitica();
+        BigDecimal error = distanciaFrobenius(pm.producto(dm).producto(pi));
+        return new ResultadoDiagonalizacion<>(pm, dm, pi, List.copyOf(vals), pm, error,
+                error.compareTo(tol.multiply(BigDecimal.valueOf(100), mathContext)) <= 0);
+    }
+
     public final ResultadoDiagonalizacion<M> diagonalizacion() {
         if (!esDiagonalizable()) throw new comun.excepciones.NoDiagonalizableException("No hay base completa de autovectores");
-        List<BigComplex> vals = autovalores();
+        if (esHermitica()) return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
+        List<BigComplex> vals = autovaloresUnicos();
         List<M> vectores = new ArrayList<>();
         List<BigComplex> valsUsados = new ArrayList<>();
         for (BigComplex val : vals) {
@@ -2299,19 +3158,40 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         for (int i = 0; i < filas; i++) dd[i][i] = valsUsados.get(i);
         M d = crear(dd, mathContext, tolerancia), pi = p.inversa();
         BigDecimal error = distanciaFrobenius(p.producto(d).producto(pi));
-        return new ResultadoDiagonalizacion<>(p, d, pi, valsUsados, p, error,
+        return new ResultadoDiagonalizacion<>(p, d, pi, List.copyOf(valsUsados), p, error,
                 error.compareTo(tolerancia.multiply(BigDecimal.valueOf(100), mathContext)) <= 0);
     }
 
     public final ResultadoDiagonalizacion<M> diagonalizacionOrtogonal() {
         if (!esDiagonalizableOrtogonalmente())
             throw new OperacionNoDefinidaException("Solo matrices reales simétricas");
-        return diagonalizacion();
+        return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
     }
 
     public final ResultadoDiagonalizacion<M> diagonalizacionUnitaria() {
         if (!esNormal()) throw new comun.excepciones.MatrizNoNormalException("Se requiere matriz normal");
-        return diagonalizacion();
+        if (esHermitica()) return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
+        List<BigComplex> vals = autovaloresUnicos();
+        List<M> vectores = new ArrayList<>();
+        List<BigComplex> valsUsados = new ArrayList<>();
+        for (BigComplex val : vals) {
+            List<M> base = resta(identidadInterna(filas).productoEscalar(val)).baseNucleo();
+            if (!base.isEmpty()) {
+                M orto = ensamblarColumnas(base).gramSchmidtModificado();
+                for (int c = 0; c < orto.columnas() && vectores.size() < filas; c++) {
+                    vectores.add(orto.extraerColumnas(c));
+                    valsUsados.add(val);
+                }
+            }
+            if (vectores.size() == filas) break;
+        }
+        M p = ensamblarColumnas(vectores);
+        BigComplex[][] dd = nuevosDatos(filas, filas, ZERO);
+        for (int i = 0; i < filas; i++) dd[i][i] = valsUsados.get(i);
+        M d = crear(dd, mathContext, tolerancia), pi = p.adjuntaHermitica();
+        BigDecimal error = distanciaFrobenius(p.producto(d).producto(pi));
+        return new ResultadoDiagonalizacion<>(p, d, pi, List.copyOf(valsUsados), p, error,
+                error.compareTo(tolerancia.multiply(BigDecimal.valueOf(100), mathContext)) <= 0);
     }
 
     public final ResultadoDiagonalizacion<M> descomposicionEspectral() { return diagonalizacionUnitaria(); }
@@ -2323,15 +3203,24 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M formaRacionalCanonica() { return formaJordan(); }
     public final M formaFrobenius() { return formaRacionalCanonica(); }
-    public final M matrizDeCambioDeBase(MatrizCompleja nuevaBase) { return comoEste(nuevaBase).inversa(); }
+    public final M matrizDeCambioDeBase(MatrizCompleja nuevaBase) {
+        exigirCuadrada();
+        mismasDimensiones(nuevaBase);
+        return comoEste(nuevaBase).inversa();
+    }
     public final M cambiarBase(MatrizCompleja p) { return transformarPorSemejanza(p); }
     public final M transformarPorSemejanza(MatrizCompleja p) {
+        exigirCuadrada();
+        mismasDimensiones(p);
         M pm = comoEste(p);
         return pm.inversa().producto(this).producto(pm);
     }
     public final boolean sonSemejantes(MatrizCompleja a, MatrizCompleja b) { return comoEste(a).esSemejanteA(b); }
     public final M transformarPorCongruencia(MatrizCompleja p) {
+        exigirCuadrada();
+        mismasDimensiones(p);
         M pm = comoEste(p);
+        if (pm.esSingular()) throw new MatrizSingularException("La congruencia exige matriz P invertible");
         return pm.adjuntaHermitica().producto(this).producto(pm);
     }
 
@@ -2369,8 +3258,19 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         int[] i = inercia(); return i[0] > 0 && i[1] > 0;
     }
     public final boolean criterioSylvester() { return esDefinidaPositiva(); }
-    public final boolean criterioAutovaloresDefinitud() { return esDefinidaPositiva(); }
-    public final M reducirFormaCuadratica() { return diagonalizacionUnitaria().d(); }
+    /** Verifica definitud positiva directamente por el signo de todos los autovalores hermíticos. */
+    public final boolean criterioAutovaloresDefinitud() {
+        if (!esHermitica()) return false;
+        ResultadoDiagonalizacion<M> eig = diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
+        for (BigComplex v : eig.autovalores()) {
+            if (!cero(BigComplex.valueOf(v.im)) || v.re.compareTo(tolerancia) <= 0) return false;
+        }
+        return true;
+    }
+    public final M reducirFormaCuadratica() {
+        if (!esHermitica()) throw new MatrizNoHermiticaException("La reducción de una forma cuadrática exige matriz hermítica");
+        return diagonalizacionUnitaria().d();
+    }
     public final M diagonalizarFormaCuadratica() { return reducirFormaCuadratica(); }
     public final M completarCuadrados() { return descomposicionLDLH().u(); }
     public final M matrizAsociadaFormaCuadratica() { return parteHermitica(); }
@@ -2390,6 +3290,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final BigComplex[] normalizarVector(BigComplex[] vector) {
+        Objects.requireNonNull(vector, "El vector no puede ser null");
+        if (vector.length == 0) throw new DimensionMatrizException("El vector no puede estar vacío");
+        for (BigComplex z : vector) Objects.requireNonNull(z, "Un elemento del vector no puede ser null");
         BigDecimal n = normaVector(vector);
         if (n.compareTo(tolerancia) <= 0) throw new DivisionPorCeroException("Vector nulo");
         BigComplex[] salida = new BigComplex[vector.length];
@@ -2428,10 +3331,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final ResultadoSVD<M> descomposicionSVD() {
-        // Construcción espectral de A*A; produce SVD reducida para rango completo.
+        // SVD reducida mediante diagonalización unitaria de Jacobi sobre A*A y completado ortonormal de U.
         M gram = adjuntaHermitica().producto(this);
-        ResultadoDiagonalizacion<M> eig = gram.diagonalizacionUnitaria();
-        List<Integer> orden = new ArrayList<>();
+        ResultadoDiagonalizacion<M> eig = gram.diagonalizacionJacobi(tolerancia, Math.max(250, 30 * columnas * columnas));
+        List<Integer> orden = new ArrayList<>(columnas);
         for (int i = 0; i < columnas; i++) orden.add(i);
         orden.sort((i, j) -> eig.d().get(j, j).re.compareTo(eig.d().get(i, i).re));
         int k = Math.min(filas, columnas);
@@ -2446,9 +3349,42 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         M vm = crear(v, mathContext, tolerancia), sm = crear(sigma, mathContext, tolerancia);
         BigComplex[][] u = nuevosDatos(filas, k, ZERO);
         M av = producto(vm);
+        BigDecimal umbralSigma = tolerancia.multiply(BigDecimal.valueOf(10), mathContext);
+        int columnasValidas = 0;
         for (int c = 0; c < k; c++) {
-            if (!cero(sm.get(c, c))) for (int i = 0; i < filas; i++) u[i][c] = av.get(i, c).divide(sm.get(c, c), mathContext);
-            else if (c < filas) u[c][c] = ONE;
+            BigDecimal sc = sm.get(c, c).re;
+            if (sc.compareTo(umbralSigma) > 0) {
+                BigComplex[] col = new BigComplex[filas];
+                for (int i = 0; i < filas; i++) col[i] = av.get(i, c).divide(sc, mathContext);
+                // Reortogonalizar frente a columnas previas de U
+                for (int prev = 0; prev < columnasValidas; prev++) {
+                    BigComplex dot = ZERO;
+                    for (int i = 0; i < filas; i++) dot = dot.add(u[i][prev].conjugate().multiply(col[i], mathContext), mathContext);
+                    for (int i = 0; i < filas; i++) col[i] = r(col[i].subtract(u[i][prev].multiply(dot, mathContext), mathContext));
+                }
+                BigDecimal nCol = normaVector(col);
+                if (nCol.compareTo(tolerancia) > 0) {
+                    for (int i = 0; i < filas; i++) u[i][c] = r(col[i].divide(nCol, mathContext));
+                    columnasValidas = c + 1;
+                    continue;
+                }
+            }
+            // Completado ortonormal de Gram-Schmidt para valores singulares nulos
+            for (int cand = 0; cand < filas; cand++) {
+                BigComplex[] e = new BigComplex[filas];
+                Arrays.fill(e, ZERO);
+                e[cand] = ONE;
+                for (int prev = 0; prev < c; prev++) {
+                    BigComplex dot = ZERO;
+                    for (int i = 0; i < filas; i++) dot = dot.add(u[i][prev].conjugate().multiply(e[i], mathContext), mathContext);
+                    for (int i = 0; i < filas; i++) e[i] = r(e[i].subtract(u[i][prev].multiply(dot, mathContext), mathContext));
+                }
+                BigDecimal nCand = normaVector(e);
+                if (nCand.compareTo(new BigDecimal("1E-6")) > 0) {
+                    for (int i = 0; i < filas; i++) u[i][c] = r(e[i].divide(nCand, mathContext));
+                    break;
+                }
+            }
         }
         M um = crear(u, mathContext, tolerancia);
         BigDecimal error = distanciaFrobenius(um.producto(sm).producto(vm.adjuntaHermitica()));
@@ -2469,7 +3405,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return s.u().producto(s.sigma()).producto(s.v().adjuntaHermitica());
     }
     public final M comprimirPorSVD(int rango) { return aproximacionRangoBajo(rango); }
-    public final M reconstruirDesdeSVD(ResultadoSVD<M> s) { return s.u().producto(s.sigma()).producto(s.v().adjuntaHermitica()); }
+    public final M reconstruirDesdeSVD(ResultadoSVD<M> s) {
+        Objects.requireNonNull(s, "El resultado SVD no puede ser null");
+        return s.u().producto(s.sigma()).producto(s.v().adjuntaHermitica());
+    }
 
     public final ResultadoQR<M> descomposicionPolar() {
         M p = adjuntaHermitica().producto(this).raizCuadradaPrincipal();
@@ -2482,7 +3421,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         M t = comoEste(this), qTotal = identidadInterna(filas);
         for (int i = 0; i < 500; i++) {
-            ResultadoQR<M> qr = t.descomposicionQRGramSchmidtModificado();
+            ResultadoQR<M> qr = t.descomposicionQRHouseholder();
             t = qr.r().producto(qr.q());
             qTotal = qTotal.producto(qr.q());
             if (t.resta(t.triangularSuperior()).normaFrobenius().compareTo(tolerancia.multiply(BigDecimal.valueOf(100))) <= 0) break;
@@ -2491,10 +3430,100 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 qTotal.adjuntaHermitica().producto(qTotal).distanciaFrobenius(identidadInterna(filas)));
     }
     public final ResultadoQR<M> descomposicionSchurCompleja() { return descomposicionSchur(); }
-    public final M reduccionHessenberg() { return descomposicionSchur().r(); }
+
+    /** Reducción unitaria de semejanza a forma de Hessenberg superior mediante reflexiones de Householder. */
+    public final M reduccionHessenberg() {
+        exigirCuadrada();
+        int n = filas;
+        BigComplex[][] h = copiaDatos();
+        for (int k = 0; k < n - 2; k++) {
+            int len = n - k - 1;
+            BigComplex[] x = new BigComplex[len];
+            for (int i = 0; i < len; i++) x[i] = h[k + 1 + i][k];
+            BigDecimal normaX = normaVector(x);
+            if (normaX.compareTo(tolerancia) <= 0) continue;
+            BigComplex fase = cero(x[0]) ? ONE : x[0].divide(x[0].abs(mathContext), mathContext);
+            BigComplex[] v = x.clone();
+            v[0] = r(v[0].add(fase.multiply(normaX, mathContext), mathContext));
+            BigDecimal normaV = normaVector(v);
+            if (normaV.compareTo(tolerancia) <= 0) continue;
+            for (int i = 0; i < len; i++) v[i] = r(v[i].divide(normaV, mathContext));
+            // H_k * H (filas k+1..n-1, columnas k..n-1)
+            for (int j = k; j < n; j++) {
+                BigComplex dot = ZERO;
+                for (int i = 0; i < len; i++) dot = dot.add(v[i].conjugate().multiply(h[k + 1 + i][j], mathContext), mathContext);
+                BigComplex dosDot = r(dot.multiply(BigDecimal.TWO, mathContext));
+                for (int i = 0; i < len; i++)
+                    h[k + 1 + i][j] = r(h[k + 1 + i][j].subtract(v[i].multiply(dosDot, mathContext), mathContext));
+            }
+            for (int i = k + 2; i < n; i++) h[i][k] = ZERO;
+            // H * H_k (filas 0..n-1, columnas k+1..n-1)
+            for (int i = 0; i < n; i++) {
+                BigComplex dot = ZERO;
+                for (int j = 0; j < len; j++) dot = dot.add(h[i][k + 1 + j].multiply(v[j], mathContext), mathContext);
+                BigComplex dosDot = r(dot.multiply(BigDecimal.TWO, mathContext));
+                for (int j = 0; j < len; j++)
+                    h[i][k + 1 + j] = r(h[i][k + 1 + j].subtract(dosDot.multiply(v[j].conjugate(), mathContext), mathContext));
+            }
+        }
+        return crear(h, mathContext, tolerancia);
+    }
+
+    /** Bidiagonalización de Golub-Kahan mediante reflexiones de Householder bilaterales (U* A V = B). */
     public final M bidiagonalizacion() {
-        ResultadoSVD<M> s = descomposicionSVD();
-        return s.sigma();
+        int m = filas, n = columnas, kmax = Math.min(m, n);
+        BigComplex[][] b = copiaDatos();
+        for (int k = 0; k < kmax; k++) {
+            // Reflector izquierdo para anular b[k+1..m-1][k]
+            int lenL = m - k;
+            if (lenL > 1) {
+                BigComplex[] x = new BigComplex[lenL];
+                for (int i = 0; i < lenL; i++) x[i] = b[k + i][k];
+                BigDecimal normaX = normaVector(x);
+                if (normaX.compareTo(tolerancia) > 0) {
+                    BigComplex fase = cero(x[0]) ? ONE : x[0].divide(x[0].abs(mathContext), mathContext);
+                    BigComplex[] v = x.clone();
+                    v[0] = r(v[0].add(fase.multiply(normaX, mathContext), mathContext));
+                    BigDecimal normaV = normaVector(v);
+                    if (normaV.compareTo(tolerancia) > 0) {
+                        for (int i = 0; i < lenL; i++) v[i] = r(v[i].divide(normaV, mathContext));
+                        for (int j = k; j < n; j++) {
+                            BigComplex dot = ZERO;
+                            for (int i = 0; i < lenL; i++) dot = dot.add(v[i].conjugate().multiply(b[k + i][j], mathContext), mathContext);
+                            BigComplex dosDot = r(dot.multiply(BigDecimal.TWO, mathContext));
+                            for (int i = 0; i < lenL; i++)
+                                b[k + i][j] = r(b[k + i][j].subtract(v[i].multiply(dosDot, mathContext), mathContext));
+                        }
+                        for (int i = k + 1; i < m; i++) b[i][k] = ZERO;
+                    }
+                }
+            }
+            // Reflector derecho para anular b[k][k+2..n-1]
+            int lenR = n - k - 1;
+            if (lenR > 1) {
+                BigComplex[] y = new BigComplex[lenR];
+                for (int j = 0; j < lenR; j++) y[j] = b[k][k + 1 + j].conjugate();
+                BigDecimal normaY = normaVector(y);
+                if (normaY.compareTo(tolerancia) > 0) {
+                    BigComplex fase = cero(y[0]) ? ONE : y[0].divide(y[0].abs(mathContext), mathContext);
+                    BigComplex[] v = y.clone();
+                    v[0] = r(v[0].add(fase.multiply(normaY, mathContext), mathContext));
+                    BigDecimal normaV = normaVector(v);
+                    if (normaV.compareTo(tolerancia) > 0) {
+                        for (int j = 0; j < lenR; j++) v[j] = r(v[j].divide(normaV, mathContext));
+                        for (int i = k; i < m; i++) {
+                            BigComplex dot = ZERO;
+                            for (int j = 0; j < lenR; j++) dot = dot.add(b[i][k + 1 + j].multiply(v[j], mathContext), mathContext);
+                            BigComplex dosDot = r(dot.multiply(BigDecimal.TWO, mathContext));
+                            for (int j = 0; j < lenR; j++)
+                                b[i][k + 1 + j] = r(b[i][k + 1 + j].subtract(dosDot.multiply(v[j].conjugate(), mathContext), mathContext));
+                        }
+                        for (int j = k + 2; j < n; j++) b[k][j] = ZERO;
+                    }
+                }
+            }
+        }
+        return crear(b, mathContext, tolerancia);
     }
     public final ResultadoQR<M> factorizacionDeRango() {
         M c = columnasLinealmenteIndependientes();
@@ -2534,6 +3563,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M exponencialPorSerie() { return exponencialPorSerie(tolerancia, 500); }
     public final M exponencialPorSerie(BigDecimal tol, int maxTerminos) {
         exigirCuadrada();
+        Complejos.validarTolerancia(tol);
+        if (maxTerminos <= 0) throw new IllegalArgumentException("Máximo de términos no positivo");
         M suma = identidadInterna(filas), termino = identidadInterna(filas);
         for (int k = 1; k <= maxTerminos; k++) {
             termino = termino.producto(this).dividirPorEscalar(BigDecimal.valueOf(k));
@@ -2543,11 +3574,42 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         throw new comun.excepciones.ConvergenciaException("La serie exponencial no alcanzó la tolerancia");
     }
 
+    /**
+     * Exponencial matricial mediante escalado y cuadratura con aproximante diagonal
+     * de Padé [13/13] (algoritmo de Higham).
+     */
     public final M exponencialPorPade() {
         exigirCuadrada();
-        int s = Math.max(0, normaUno().intValue() / 2);
-        M escalada = dividirPorEscalar(BigDecimal.valueOf(1L << Math.min(s, 30)));
-        M e = escalada.exponencialPorSerie(tolerancia, 300);
+        BigDecimal norma = normaUno();
+        int s = 0;
+        BigDecimal umbral = new BigDecimal("0.1");
+        BigDecimal escala = BigDecimal.ONE;
+        while (norma.divide(escala, mathContext).compareTo(umbral) > 0) {
+            escala = escala.multiply(BigDecimal.TWO, mathContext);
+            s++;
+        }
+        M a = s == 0 ? comoEste(this) : dividirPorEscalar(escala);
+        int p = 13;
+        BigDecimal[] b = new BigDecimal[p + 1];
+        b[0] = BigDecimal.ONE;
+        for (int k = 1; k <= p; k++) {
+            b[k] = b[k - 1].multiply(BigDecimal.valueOf(p - k + 1L), mathContext)
+                    .divide(BigDecimal.valueOf((long) (2 * p - k + 1) * k), mathContext);
+        }
+        M id = identidadInterna(filas);
+        M a2 = a.producto(a);
+        M par = id.productoEscalar(b[0]);
+        M impar = id.productoEscalar(b[1]);
+        M potPar = id;
+        for (int k = 2; k <= p; k += 2) {
+            potPar = potPar.producto(a2);
+            par = par.suma(potPar.productoEscalar(b[k]));
+            if (k + 1 <= p) impar = impar.suma(potPar.productoEscalar(b[k + 1]));
+        }
+        M u = a.producto(impar);
+        M numerador = par.suma(u);
+        M denominador = par.resta(u);
+        M e = denominador.resolverPorLU(numerador);
         for (int i = 0; i < s; i++) e = e.producto(e);
         return e;
     }
@@ -2557,17 +3619,48 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return d.p().producto(fd).producto(d.inversaP());
     }
 
+    /** Derivada de Fréchet L_exp(A, E) mediante la matriz triangular por bloques [A E; 0 A]. */
+    public final M derivadaFrechetExponencial(MatrizCompleja direccion) {
+        exigirCuadrada();
+        mismasDimensiones(direccion);
+        M cero = crear(nuevosDatos(filas, filas, ZERO), mathContext, tolerancia);
+        M bloque = ensamblarBloques(new MatrizCompleja[][]{{this, direccion}, {cero, this}});
+        return bloque.exponencialPorPade().submatriz(0, filas, filas, 2 * filas);
+    }
+
+    /**
+     * Logaritmo principal mediante escalado inverso por raíces cuadradas sucesivas
+     * y serie de Mercator: log(A) = 2^s · log(A^{1/2^s}). Rechaza matrices con
+     * autovalores en el corte de rama (-∞, 0].
+     */
     public final M logaritmoPrincipal() {
         exigirCuadrada();
-        M x = resta(identidadInterna(filas));
-        if (x.normaUno().compareTo(BigDecimal.ONE) >= 0)
+        if (esSingular()) throw new OperacionNoDefinidaException("El logaritmo principal no está definido para matrices singulares");
+        for (BigComplex ev : autovalores()) {
+            if (cero(BigComplex.valueOf(ev.im)) && ev.re.compareTo(tolerancia) <= 0) {
+                throw new OperacionNoDefinidaException("El logaritmo principal no admite autovalores en (-∞, 0]");
+            }
+        }
+        M actual = comoEste(this);
+        M id = identidadInterna(filas);
+        int s = 0;
+        BigDecimal mitad = new BigDecimal("0.5");
+        while (actual.resta(id).normaUno().compareTo(mitad) >= 0 && s < 30) {
+            actual = actual.raizCuadradaPrincipal();
+            s++;
+        }
+        M x = actual.resta(id);
+        if (x.normaUno().compareTo(BigDecimal.ONE) >= 0) {
             return funcionPorSchur(z -> BigComplexMath.log(z, mathContext));
+        }
         M suma = comoEste(x), potencia = comoEste(x);
         for (int k = 2; k <= 500; k++) {
             potencia = potencia.producto(x);
             M termino = potencia.dividirPorEscalar(BigDecimal.valueOf(k));
             suma = (k & 1) == 0 ? suma.resta(termino) : suma.suma(termino);
-            if (termino.normaFrobenius().compareTo(tolerancia) <= 0) return suma;
+            if (termino.normaFrobenius().compareTo(tolerancia) <= 0) {
+                return s == 0 ? suma : suma.productoEscalar(BigDecimal.TWO.pow(s));
+            }
         }
         throw new comun.excepciones.ConvergenciaException("El logaritmo no convergió");
     }
@@ -2576,8 +3669,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M raizKesimaPrincipal(int k) {
         exigirCuadrada();
         if (k <= 0) throw new IllegalArgumentException("Índice de raíz no positivo");
+        if (k == 1) return comoEste(this);
         if (esDiagonal()) return mapPosicional((i, j, z) -> i == j
                 ? BigComplexMath.root(z, BigComplex.valueOf(BigDecimal.valueOf(k)), mathContext) : ZERO);
+        if (esSingular()) throw new OperacionNoDefinidaException("La raíz principal iterativa requiere matriz invertible");
         M x = identidadInterna(filas);
         BigDecimal km1 = BigDecimal.valueOf(k - 1L), kk = BigDecimal.valueOf(k);
         for (int it = 0; it < 200; it++) {
@@ -2608,18 +3703,41 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         throw new comun.excepciones.ConvergenciaException("Serie matricial no convergente");
     }
     public final M tangente() { return seno().dividirPorDerecha(coseno()); }
-    public final M signoMatricial() { return producto(potencia(2).raizCuadradaPrincipal().inversa()); }
+
+    /** Función signo matricial mediante iteración de Newton-Roberts: X_{k+1} = (X_k + X_k⁻¹) / 2. */
+    public final M signoMatricial() {
+        exigirCuadrada();
+        if (esSingular()) throw new OperacionNoDefinidaException("El signo matricial no está definido con autovalores nulos");
+        for (BigComplex ev : autovalores()) {
+            if (ev.re.abs().compareTo(tolerancia) <= 0) {
+                throw new OperacionNoDefinidaException("El signo matricial no está definido con autovalores imaginarios puros");
+            }
+        }
+        M x = comoEste(this);
+        for (int it = 0; it < 200; it++) {
+            M siguiente = x.suma(x.inversa()).dividirPorEscalar(BigDecimal.TWO);
+            if (siguiente.distanciaFrobenius(x).compareTo(tolerancia) <= 0) return siguiente;
+            x = siguiente;
+        }
+        throw new comun.excepciones.ConvergenciaException("La iteración de Newton-Roberts para el signo matricial no convergió");
+    }
+
     public final M valorAbsolutoMatricial() { return adjuntaHermitica().producto(this).raizCuadradaPrincipal(); }
     public final M funcionRacional(BigComplex[] numerador, BigComplex[] denominador) {
         return evaluarPolinomio(numerador).dividirPorDerecha(evaluarPolinomio(denominador));
     }
-    public final M funcionAnalitica(UnaryOperator<BigComplex> funcion) { return funcionPorSchur(funcion); }
+    public final M funcionAnalitica(UnaryOperator<BigComplex> funcion) {
+        Objects.requireNonNull(funcion, "La función no puede ser null");
+        return funcionPorSchur(funcion);
+    }
     public final M funcionPorJordan(UnaryOperator<BigComplex> funcion) {
+        Objects.requireNonNull(funcion, "La función no puede ser null");
         ResultadoDiagonalizacion<M> d = diagonalizacion();
-        M fd = d.d().mapPosicional((i, j, z) -> i == j ? funcion.apply(z) : ZERO);
+        M fd = d.d().mapPosicional((i, j, z) -> i == j ? Objects.requireNonNull(funcion.apply(z)) : ZERO);
         return d.p().producto(fd).producto(d.inversaP());
     }
     public final M funcionPorSchur(UnaryOperator<BigComplex> funcion) {
+        Objects.requireNonNull(funcion, "La función no puede ser null");
         if (esNormal()) return funcionPorJordan(funcion);
         throw new OperacionNoDefinidaException("La evaluación escalar de Schur requiere matriz normal");
     }
@@ -2685,9 +3803,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         M rvec = bm.resta(producto(x)), p = comoEste(rvec);
         BigComplex rsold = rvec.productoFrobenius(rvec);
         BigDecimal residuo = rsold.abs(mathContext).sqrt(mathContext);
+        if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, 0, residuo, true);
         for (int it = 1; it <= maxIteraciones; it++) {
             M ap = producto(p);
-            BigComplex alpha = rsold.divide(p.productoFrobenius(ap), mathContext);
+            BigComplex pAp = p.productoFrobenius(ap);
+            if (cero(pAp)) break;
+            BigComplex alpha = rsold.divide(pAp, mathContext);
             x = x.suma(p.productoEscalar(alpha));
             rvec = rvec.resta(ap.productoEscalar(alpha));
             BigComplex rsnew = rvec.productoFrobenius(rvec);
@@ -2737,8 +3858,36 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return new ResultadoIterativo<>(mejor, Math.min(maxIteraciones, q.size()), residuo, false);
     }
 
+    /** Gradiente biconjugado clásico (BiCG) empleando A y A* para sistemas no hermíticos. */
     public final ResultadoIterativo<M> BiCG(MatrizCompleja b, BigDecimal tol, int maxIteraciones) {
-        return BiCGSTAB(b, tol, maxIteraciones);
+        exigirSistemaIterativo(b, tol, maxIteraciones);
+        if (b.columnas() != 1) throw new DimensionMatrizException("BiCG implementa un vector derecho");
+        M bm = comoEste(b), ah = adjuntaHermitica();
+        M x = crear(nuevosDatos(columnas, 1, ZERO), mathContext, tolerancia);
+        M rv = bm.resta(producto(x));
+        BigDecimal residuo = rv.normaFrobenius();
+        if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, 0, residuo, true);
+        M rTilde = comoEste(rv), p = comoEste(rv), pTilde = comoEste(rv);
+        BigComplex rho = rTilde.productoFrobenius(rv);
+        for (int it = 1; it <= maxIteraciones; it++) {
+            if (cero(rho)) break;
+            M q = producto(p);
+            M qTilde = ah.producto(pTilde);
+            BigComplex denom = pTilde.productoFrobenius(q);
+            if (cero(denom)) break;
+            BigComplex alpha = rho.divide(denom, mathContext);
+            x = x.suma(p.productoEscalar(alpha));
+            rv = rv.resta(q.productoEscalar(alpha));
+            rTilde = rTilde.resta(qTilde.productoEscalar(alpha.conjugate()));
+            residuo = rv.normaFrobenius();
+            if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, it, residuo, true);
+            BigComplex rhoNuevo = rTilde.productoFrobenius(rv);
+            BigComplex beta = rhoNuevo.divide(rho, mathContext);
+            p = rv.suma(p.productoEscalar(beta));
+            pTilde = rTilde.suma(pTilde.productoEscalar(beta.conjugate()));
+            rho = rhoNuevo;
+        }
+        return new ResultadoIterativo<>(x, maxIteraciones, residuo, false);
     }
 
     public final ResultadoIterativo<M> BiCGSTAB(MatrizCompleja b, BigDecimal tol, int maxIteraciones) {
@@ -2749,6 +3898,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         M p = comoEste(rv), v = crear(nuevosDatos(filas, 1, ZERO), mathContext, tolerancia);
         BigComplex rhoOld = ONE, alpha = ONE, omega = ONE;
         BigDecimal residuo = rv.normaFrobenius();
+        if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, 0, residuo, true);
         for (int it = 1; it <= maxIteraciones; it++) {
             BigComplex rho = r0.productoFrobenius(rv);
             if (cero(rho)) break;
@@ -2757,14 +3907,18 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 p = rv.suma(p.resta(v.productoEscalar(omega)).productoEscalar(beta));
             }
             v = producto(p);
-            alpha = rho.divide(r0.productoFrobenius(v), mathContext);
+            BigComplex r0v = r0.productoFrobenius(v);
+            if (cero(r0v)) break;
+            alpha = rho.divide(r0v, mathContext);
             M s = rv.resta(v.productoEscalar(alpha));
             if (s.normaFrobenius().compareTo(tol) <= 0) {
                 x = x.suma(p.productoEscalar(alpha));
                 return new ResultadoIterativo<>(x, it, s.normaFrobenius(), true);
             }
             M t = producto(s);
-            omega = t.productoFrobenius(s).divide(t.productoFrobenius(t), mathContext);
+            BigComplex tt = t.productoFrobenius(t);
+            if (cero(tt)) break;
+            omega = t.productoFrobenius(s).divide(tt, mathContext);
             x = x.suma(p.productoEscalar(alpha)).suma(s.productoEscalar(omega));
             rv = s.resta(t.productoEscalar(omega));
             residuo = rv.normaFrobenius();
@@ -2776,6 +3930,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final ResultadoAutovalor<M> metodoPotenciaInversa(BigDecimal tol, int maxIteraciones) {
+        exigirCuadrada();
+        Complejos.validarTolerancia(tol);
+        if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
         return inversa().metodoDeLaPotencia(tol, maxIteraciones);
     }
     public final ResultadoAutovalor<M> potenciaInversa(BigDecimal tol, int maxIteraciones) {
@@ -2785,9 +3942,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final ResultadoAutovalor<M> iteracionCocienteRayleigh(BigDecimal tol, int maxIteraciones) {
         exigirCuadrada();
+        Complejos.validarTolerancia(tol);
+        if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
         M v = crear(nuevosDatos(filas, 1, ONE), mathContext, tolerancia).normalizarColumnas();
         BigComplex mu = v.adjuntaHermitica().producto(producto(v)).get(0, 0);
-        BigDecimal residuo = new BigDecimal("1E100");
+        BigDecimal residuo = producto(v).resta(v.productoEscalar(mu)).normaFrobenius();
+        if (residuo.compareTo(tol) <= 0) return new ResultadoAutovalor<>(mu, v, 0, residuo, true);
         for (int it = 1; it <= maxIteraciones; it++) {
             M desplazada = resta(identidadInterna(filas).productoEscalar(mu));
             M y;
@@ -2806,10 +3966,42 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         M t = algoritmoQRParaAutovalores(tol, maxIteraciones);
         return new ResultadoQR<>(identidadInterna(filas), t, t.resta(t.triangularSuperior()).normaFrobenius(), BigDecimal.ZERO);
     }
+
+    /** Iteración de Lanczos hermítica de 3 términos (con reortogonalización completa). */
     public final ResultadoQR<M> Lanczos(int pasos) {
         if (!esHermitica()) throw new MatrizNoHermiticaException("Lanczos exige hermiticidad");
-        return Arnoldi(pasos);
+        if (pasos <= 0 || pasos > filas) throw new DimensionMatrizException("Pasos de Lanczos inválidos");
+        List<M> q = new ArrayList<>(pasos);
+        q.add(crear(nuevosDatos(filas, 1, ONE), mathContext, tolerancia).normalizarColumnas());
+        BigComplex[][] t = nuevosDatos(pasos, pasos, ZERO);
+        BigDecimal betaPrev = BigDecimal.ZERO;
+        for (int k = 0; k < pasos; k++) {
+            M w = producto(q.get(k));
+            if (k > 0) w = w.resta(q.get(k - 1).productoEscalar(betaPrev));
+            BigComplex alpha = BigComplex.valueOf(q.get(k).productoFrobenius(w).re);
+            t[k][k] = alpha;
+            w = w.resta(q.get(k).productoEscalar(alpha));
+            // Reortogonalización completa contra la base de Krylov para estabilidad numérica
+            for (int j = 0; j <= k; j++) {
+                BigComplex proj = q.get(j).productoFrobenius(w);
+                w = w.resta(q.get(j).productoEscalar(proj));
+            }
+            if (k + 1 < pasos) {
+                BigDecimal beta = w.normaFrobenius();
+                if (beta.compareTo(tolerancia) <= 0) break;
+                t[k + 1][k] = BigComplex.valueOf(beta);
+                t[k][k + 1] = BigComplex.valueOf(beta);
+                q.add(w.dividirPorEscalar(beta));
+                betaPrev = beta;
+            }
+        }
+        int m = q.size();
+        M qm = ensamblarColumnas(q);
+        M tm = crear(subArreglo(t, 0, m, 0, m), mathContext, tolerancia);
+        return new ResultadoQR<>(qm, tm, producto(qm).resta(qm.producto(tm)).normaFrobenius(),
+                qm.adjuntaHermitica().producto(qm).distanciaFrobenius(identidadInterna(m)));
     }
+
     public final ResultadoQR<M> Arnoldi(int pasos) {
         exigirCuadrada();
         if (pasos <= 0 || pasos > filas) throw new DimensionMatrizException("Pasos de Krylov inválidos");
@@ -2829,18 +4021,22 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 q.add(v.dividirPorEscalar(h[k + 1][k]));
             }
         }
-        M qm = ensamblarColumnas(q), hm = crear(h, mathContext, tolerancia);
+        int m = q.size();
+        M qm = ensamblarColumnas(q);
+        M hm = crear(subArreglo(h, 0, m, 0, m), mathContext, tolerancia);
         return new ResultadoQR<>(qm, hm, producto(qm).resta(qm.producto(hm)).normaFrobenius(),
-                qm.adjuntaHermitica().producto(qm).distanciaFrobenius(identidadInterna(qm.columnas())));
+                qm.adjuntaHermitica().producto(qm).distanciaFrobenius(identidadInterna(m)));
     }
     public final ResultadoIterativo<M> refinamientoIterativo(MatrizCompleja b, BigDecimal tol, int maxIteraciones) {
+        exigirSistemaIterativo(b, tol, maxIteraciones);
         M bm = comoEste(b), x = resolver(b);
         BigDecimal residuo = residuoAXmenosB(x, bm);
+        if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, 0, residuo, true);
         for (int it = 1; it <= maxIteraciones; it++) {
-            if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, it - 1, residuo, true);
             M correccion = resolver(bm.resta(producto(x)));
             x = x.suma(correccion);
             residuo = residuoAXmenosB(x, bm);
+            if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, it, residuo, true);
         }
         return new ResultadoIterativo<>(x, maxIteraciones, residuo, false);
     }
@@ -2853,7 +4049,28 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         }
         return crear(d, mathContext, tolerancia);
     }
-    public final M precondicionarLUIncompleta() { return descomposicionLUP().l(); }
+
+    /** Precondicionador ILU(0): factorización LU incompleta preservando el patrón de dispersión de A. */
+    public final M precondicionarLUIncompleta() {
+        exigirCuadrada();
+        int n = filas;
+        BigComplex[][] a = copiaDatos();
+        boolean[][] patron = new boolean[n][n];
+        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) patron[i][j] = !cero(a[i][j]);
+        for (int i = 1; i < n; i++) {
+            for (int k = 0; k < i; k++) {
+                if (!patron[i][k]) continue;
+                if (cero(a[k][k])) throw new DivisionPorCeroException("Pivote nulo en ILU(0)");
+                a[i][k] = r(a[i][k].divide(a[k][k], mathContext));
+                for (int j = k + 1; j < n; j++) {
+                    if (patron[i][j]) {
+                        a[i][j] = r(a[i][j].subtract(a[i][k].multiply(a[k][j], mathContext), mathContext));
+                    }
+                }
+            }
+        }
+        return crear(a, mathContext, tolerancia);
+    }
 
     private void exigirSistemaIterativo(MatrizCompleja b, BigDecimal tol, int max) {
         exigirCuadrada(); mismaPolitica(b);
@@ -2916,10 +4133,17 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         esMatrizPorBloques(cortesFilas, cortesColumnas);
         return suma(otra);
     }
+    /** Producto por bloques efectivo: A1·B1 + A2·B2 sobre la dimensión compartida partida en {@code corteComun}. */
     public final M productoPorBloques(MatrizCompleja otra, int corteComun) {
-        if (corteComun <= 0 || corteComun >= columnas || columnas != otra.filas())
+        validarProductoCompatible(otra);
+        if (corteComun <= 0 || corteComun >= columnas)
             throw new DimensionMatrizException("Corte de producto por bloques inválido");
-        return producto(otra);
+        M bm = comoEste(otra);
+        M a1 = submatriz(0, filas, 0, corteComun);
+        M a2 = submatriz(0, filas, corteComun, columnas);
+        M b1 = bm.submatriz(0, corteComun, 0, bm.columnas());
+        M b2 = bm.submatriz(corteComun, bm.filas(), 0, bm.columnas());
+        return a1.producto(b1).suma(a2.producto(b2));
     }
     public final M traspuestaPorBloques(int[] cortesFilas, int[] cortesColumnas) {
         esMatrizPorBloques(cortesFilas, cortesColumnas); return traspuesta();
@@ -2927,11 +4151,18 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M adjuntaPorBloques(int[] cortesFilas, int[] cortesColumnas) {
         esMatrizPorBloques(cortesFilas, cortesColumnas); return adjuntaHermitica();
     }
+
+    /** Eliminación gaussiana por bloques: reduce a forma triangular por bloques [A11, A12; 0, S] usando complemento de Schur. */
     public final M eliminacionGaussPorBloques(int corte) {
-        complementoDeSchur(corte); return formaEscalonada();
+        M s = complementoDeSchur(corte);
+        M a11 = submatriz(0, corte, 0, corte);
+        M a12 = submatriz(0, corte, corte, columnas);
+        M ceroBloque = crear(nuevosDatos(filas - corte, corte, ZERO), mathContext, tolerancia);
+        return ensamblarBloques(new MatrizCompleja[][]{{a11, a12}, {ceroBloque, s}});
     }
     public final M diagonalPorBloques(List<? extends MatrizCompleja> bloques) {
         if (bloques == null || bloques.isEmpty()) throw new DimensionMatrizException("Sin bloques");
+        for (MatrizCompleja b : bloques) Objects.requireNonNull(b, "Un bloque no puede ser null");
         int totalF = bloques.stream().mapToInt(MatrizCompleja::filas).sum();
         int totalC = bloques.stream().mapToInt(MatrizCompleja::columnas).sum();
         BigComplex[][] d = nuevosDatos(totalF, totalC, ZERO);
@@ -2943,8 +4174,26 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         }
         return crear(d, mathContext, tolerancia);
     }
+
+    /** Resolución de sistemas por bloques mediante eliminación de Schur: S·x2 = b2 - C·A⁻¹·b1, A·x1 = b1 - B·x2. */
     public final M resolverSistemaPorBloques(MatrizCompleja b, int corte) {
-        complementoDeSchur(corte); return resolver(b);
+        exigirCuadrada();
+        mismaPolitica(b);
+        if (corte <= 0 || corte >= filas) throw new DimensionMatrizException("Corte de bloque inválido");
+        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        M bm = comoEste(b);
+        M a11 = submatriz(0, corte, 0, corte);
+        M a12 = submatriz(0, corte, corte, columnas);
+        M a21 = submatriz(corte, filas, 0, corte);
+        M a22 = submatriz(corte, filas, corte, columnas);
+        M b1 = bm.submatriz(0, corte, 0, bm.columnas());
+        M b2 = bm.submatriz(corte, filas, 0, bm.columnas());
+        M a11Inv = a11.inversa();
+        M schur = a22.resta(a21.producto(a11Inv).producto(a12));
+        M rhs2 = b2.resta(a21.producto(a11Inv).producto(b1));
+        M x2 = schur.resolver(rhs2);
+        M x1 = a11Inv.producto(b1.resta(a12.producto(x2)));
+        return x1.concatenarVertical(x2);
     }
 
     private static void validarParticion(int[] cortes, int limite) {
@@ -2995,6 +4244,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M matrizDispersion() { M c = centrarColumnas(); return c.adjuntaHermitica().producto(c); }
     public final M matrizCorrelacion() {
+        if (filas < 2) throw new DimensionMatrizException("Correlación requiere al menos dos observaciones");
         M z = estandarizarColumnas();
         return z.adjuntaHermitica().producto(z).dividirPorEscalar(BigDecimal.valueOf(filas - 1L));
     }
@@ -3032,6 +4282,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M laplaciana() { return matrizGrados().resta(this); }
     public final M laplacianaNormalizada() {
+        exigirAdyacencia();
+        if (!esSimetrica()) throw new OperacionNoDefinidaException("La laplaciana simétrica normalizada exige grafo no dirigido (matriz simétrica)");
         M d = matrizGrados();
         BigComplex[][] inv = nuevosDatos(filas, filas, ZERO);
         for (int i = 0; i < filas; i++)
@@ -3053,7 +4305,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final boolean esGrafoConexo() { return componentesConexas().size() == 1; }
     public final List<List<Integer>> componentesConexas() {
-        exigirCuadrada();
+        exigirAdyacencia();
         boolean[] visto = new boolean[filas];
         List<List<Integer>> comps = new ArrayList<>();
         for (int s = 0; s < filas; s++) if (!visto[s]) {
@@ -3075,11 +4327,24 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M distribuirTrasPasos(BigComplex[] distribucionFila, int pasos) {
         if (!esMatrizDeTransicion()) throw new OperacionNoDefinidaException("Se requiere matriz de transición");
+        if (pasos < 0) throw new IllegalArgumentException("El número de pasos no puede ser negativo");
+        Objects.requireNonNull(distribucionFila, "La distribución inicial no puede ser null");
+        if (distribucionFila.length != filas) throw new DimensionMatrizException("Longitud de distribución incompatible");
+        BigDecimal suma = BigDecimal.ZERO;
+        for (BigComplex z : distribucionFila) {
+            Objects.requireNonNull(z, "Un elemento de la distribución no puede ser null");
+            if (!cero(BigComplex.valueOf(z.im)) || z.re.compareTo(tolerancia.negate()) < 0)
+                throw new OperacionNoDefinidaException("La distribución de probabilidad debe ser real no negativa");
+            suma = suma.add(z.re, mathContext);
+        }
+        if (suma.subtract(BigDecimal.ONE, mathContext).abs().compareTo(tolerancia.multiply(BigDecimal.valueOf(100), mathContext)) > 0)
+            throw new OperacionNoDefinidaException("La distribución inicial debe sumar 1");
         BigComplex[] r = potencia(pasos).vectorFilaPorMatriz(distribucionFila);
         return crear(new BigComplex[][]{r}, mathContext, tolerancia);
     }
     public final M distribucionEstacionaria() {
         if (!esMatrizDeTransicion()) throw new OperacionNoDefinidaException("Se requiere matriz de transición");
+        if (filas == 1) return crear(new BigComplex[][]{{ONE}}, mathContext, tolerancia);
         M sistema = traspuesta().resta(identidadInterna(filas));
         BigComplex[][] filaUnos = new BigComplex[1][filas]; Arrays.fill(filaUnos[0], ONE);
         M a = sistema.eliminarFila(filas - 1).concatenarVertical(crear(filaUnos, mathContext, tolerancia));
@@ -3109,7 +4374,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return crear(d, mathContext, tolerancia);
     }
     public final M desvectorizar(int nuevasFilas, int nuevasColumnas, boolean porColumnas) {
-        if (columnas != 1 || nuevasFilas * nuevasColumnas != filas)
+        if (nuevasFilas <= 0 || nuevasColumnas <= 0 || columnas != 1
+                || (long) nuevasFilas * nuevasColumnas != filas)
             throw new DimensionMatrizException("Vector y forma incompatibles");
         BigComplex[][] d = new BigComplex[nuevasFilas][nuevasColumnas];
         int k = 0;
@@ -3129,7 +4395,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return izquierda.aproximadamenteIgual(derecha, tolerancia);
     }
     public final M reshape(int nuevasFilas, int nuevasColumnas) {
-        if (nuevasFilas * nuevasColumnas != filas * columnas) throw new DimensionMatrizException("Número de elementos distinto");
+        if (nuevasFilas <= 0 || nuevasColumnas <= 0
+                || (long) nuevasFilas * nuevasColumnas != (long) filas * columnas)
+            throw new DimensionMatrizException("Número de elementos distinto o dimensiones no positivas");
         return vectorizarPorFilas().desvectorizar(nuevasFilas, nuevasColumnas, false);
     }
     public final BigComplex[] flatten() {
@@ -3148,52 +4416,168 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final boolean verificarInversa(MatrizCompleja candidata, BigDecimal tol) {
+        Complejos.validarTolerancia(tol);
         M c = comoEste(candidata);
-        return esCuadrada() && c.filas() == filas && producto(c).aproximadamenteIgual(identidadInterna(filas), tol)
-                && c.producto(this).aproximadamenteIgual(identidadInterna(filas), tol);
+        if (!esCuadrada() || !c.esCuadrada() || c.filas() != filas) return false;
+        M id = identidadInterna(filas);
+        return producto(c).aproximadamenteIgual(id, tol) && c.producto(this).aproximadamenteIgual(id, tol);
     }
     public final boolean verificarLU(ResultadoLU<M> lu, BigDecimal tol) {
-        return lu.p().producto(this).aproximadamenteIgual(lu.l().producto(lu.u()), tol);
+        Objects.requireNonNull(lu, "El resultado LU no puede ser null");
+        Complejos.validarTolerancia(tol);
+        if (!esCuadrada()) return false;
+        M p = lu.p(), l = lu.l(), u = lu.u();
+        if (p.filas() != filas || p.columnas() != filas || l.filas() != filas || l.columnas() != filas
+                || u.filas() != filas || u.columnas() != filas) return false;
+        if (!p.esMatrizDePermutacion()) return false;
+        if (!esTriangularInferiorAprox(l, tol, true) || !esTriangularSuperiorAprox(u, tol)) return false;
+        return p.producto(this).aproximadamenteIgual(l.producto(u), tol);
     }
     public final boolean verificarQR(ResultadoQR<M> qr, BigDecimal tol) {
-        return aproximadamenteIgual(qr.q().producto(qr.r()), tol)
-                && qr.q().adjuntaHermitica().producto(qr.q()).aproximadamenteIgual(identidadInterna(qr.q().columnas()), tol);
+        Objects.requireNonNull(qr, "El resultado QR no puede ser null");
+        Complejos.validarTolerancia(tol);
+        M q = qr.q(), rr = qr.r();
+        if (q.filas() != filas || rr.columnas() != columnas || q.columnas() != rr.filas()) return false;
+        if (!esTriangularSuperiorAprox(rr, tol)) return false;
+        return aproximadamenteIgual(q.producto(rr), tol)
+                && q.adjuntaHermitica().producto(q).aproximadamenteIgual(identidadInterna(q.columnas()), tol);
     }
     public final boolean verificarCholesky(ResultadoLU<M> ch, BigDecimal tol) {
-        return aproximadamenteIgual(ch.l().producto(ch.l().adjuntaHermitica()), tol);
+        Objects.requireNonNull(ch, "El resultado Cholesky no puede ser null");
+        Complejos.validarTolerancia(tol);
+        if (!esCuadrada()) return false;
+        M l = ch.l();
+        if (l.filas() != filas || l.columnas() != filas) return false;
+        if (!esTriangularInferiorAprox(l, tol, false)) return false;
+        for (int i = 0; i < filas; i++) {
+            BigComplex z = l.get(i, i);
+            if (z.im.abs().compareTo(tol) > 0 || z.re.compareTo(tol.negate()) <= 0) return false;
+        }
+        return aproximadamenteIgual(l.producto(l.adjuntaHermitica()), tol);
     }
     public final boolean verificarSVD(ResultadoSVD<M> svd, BigDecimal tol) {
-        return aproximadamenteIgual(svd.u().producto(svd.sigma()).producto(svd.v().adjuntaHermitica()), tol);
+        Objects.requireNonNull(svd, "El resultado SVD no puede ser null");
+        Complejos.validarTolerancia(tol);
+        M u = svd.u(), s = svd.sigma(), v = svd.v();
+        if (u.filas() != filas || v.filas() != columnas || u.columnas() != s.filas() || s.columnas() != v.columnas())
+            return false;
+        if (!u.adjuntaHermitica().producto(u).aproximadamenteIgual(identidadInterna(u.columnas()), tol)) return false;
+        if (!v.adjuntaHermitica().producto(v).aproximadamenteIgual(identidadInterna(v.columnas()), tol)) return false;
+        for (int i = 0; i < s.filas(); i++) {
+            for (int j = 0; j < s.columnas(); j++) {
+                BigComplex z = s.get(i, j);
+                if (i != j && z.abs(mathContext).compareTo(tol) > 0) return false;
+                if (i == j && (z.im.abs().compareTo(tol) > 0 || z.re.compareTo(tol.negate()) < 0)) return false;
+            }
+        }
+        return aproximadamenteIgual(u.producto(s).producto(v.adjuntaHermitica()), tol);
     }
     public final boolean verificarDiagonalizacion(ResultadoDiagonalizacion<M> d, BigDecimal tol) {
-        return aproximadamenteIgual(d.p().producto(d.d()).producto(d.inversaP()), tol);
+        Objects.requireNonNull(d, "El resultado de diagonalización no puede ser null");
+        Complejos.validarTolerancia(tol);
+        if (!esCuadrada()) return false;
+        M p = d.p(), diag = d.d(), pi = d.inversaP();
+        if (p.filas() != filas || p.columnas() != filas || diag.filas() != filas || diag.columnas() != filas
+                || pi.filas() != filas || pi.columnas() != filas) return false;
+        for (int i = 0; i < filas; i++) {
+            for (int j = 0; j < filas; j++) {
+                if (i != j && diag.get(i, j).abs(mathContext).compareTo(tol) > 0) return false;
+            }
+        }
+        return p.producto(pi).aproximadamenteIgual(identidadInterna(filas), tol)
+                && aproximadamenteIgual(p.producto(diag).producto(pi), tol);
     }
     public final boolean verificarSchur(ResultadoQR<M> schur, BigDecimal tol) {
-        return aproximadamenteIgual(schur.q().producto(schur.r()).producto(schur.q().adjuntaHermitica()), tol);
+        Objects.requireNonNull(schur, "El resultado de Schur no puede ser null");
+        Complejos.validarTolerancia(tol);
+        if (!esCuadrada()) return false;
+        M q = schur.q(), t = schur.r();
+        if (q.filas() != filas || q.columnas() != filas || t.filas() != filas || t.columnas() != filas) return false;
+        if (!q.esUnitariaAproximadamente(tol) || !esTriangularSuperiorAprox(t, tol)) return false;
+        return aproximadamenteIgual(q.producto(t).producto(q.adjuntaHermitica()), tol);
     }
     public final boolean verificarFormaJordan(ResultadoDiagonalizacion<M> jordan, BigDecimal tol) {
-        return verificarDiagonalizacion(jordan, tol);
+        Objects.requireNonNull(jordan, "El resultado de Jordan no puede ser null");
+        Complejos.validarTolerancia(tol);
+        if (!esCuadrada()) return false;
+        M p = jordan.p(), jMat = jordan.d(), pi = jordan.inversaP();
+        if (p.filas() != filas || p.columnas() != filas || jMat.filas() != filas || jMat.columnas() != filas
+                || pi.filas() != filas || pi.columnas() != filas) return false;
+        for (int i = 0; i < filas; i++) {
+            for (int j = 0; j < filas; j++) {
+                if (i == j) continue;
+                BigComplex z = jMat.get(i, j);
+                if (j == i + 1) {
+                    boolean esCero = z.abs(mathContext).compareTo(tol) <= 0;
+                    boolean esUno = z.subtract(ONE, mathContext).abs(mathContext).compareTo(tol) <= 0;
+                    if (!esCero && !esUno) return false;
+                } else if (z.abs(mathContext).compareTo(tol) > 0) {
+                    return false;
+                }
+            }
+        }
+        return p.producto(pi).aproximadamenteIgual(identidadInterna(filas), tol)
+                && aproximadamenteIgual(p.producto(jMat).producto(pi), tol);
     }
     public final boolean verificarPseudoinversa(MatrizCompleja p, BigDecimal tol) {
+        Complejos.validarTolerancia(tol);
         M pm = comoEste(p);
-        return producto(pm).producto(this).aproximadamenteIgual(this, tol)
-                && pm.producto(this).producto(pm).aproximadamenteIgual(pm, tol)
-                && producto(pm).esHermitica()
-                && pm.producto(this).esHermitica();
+        if (pm.filas() != columnas || pm.columnas() != filas) return false;
+        M ap = producto(pm), pa = pm.producto(this);
+        return ap.producto(this).aproximadamenteIgual(this, tol)
+                && pa.producto(pm).aproximadamenteIgual(pm, tol)
+                && ap.aproximadamenteIgual(ap.adjuntaHermitica(), tol)
+                && pa.aproximadamenteIgual(pa.adjuntaHermitica(), tol);
     }
     public final boolean verificarSolucionSistema(MatrizCompleja x, MatrizCompleja b, BigDecimal tol) {
-        return producto(x).aproximadamenteIgual(b, tol);
+        Complejos.validarTolerancia(tol);
+        M xm = comoEste(x), bm = comoEste(b);
+        if (xm.filas() != columnas || bm.filas() != filas || xm.columnas() != bm.columnas()) return false;
+        return producto(xm).aproximadamenteIgual(bm, tol);
     }
     public final boolean verificarAutopar(BigComplex lambda, MatrizCompleja v, BigDecimal tol) {
+        Objects.requireNonNull(lambda, "El autovalor no puede ser null");
+        Complejos.validarTolerancia(tol);
         M vm = comoEste(v);
+        if (!esCuadrada() || vm.filas() != filas || vm.columnas() != 1) return false;
+        if (vm.normaFrobenius().compareTo(tol) <= 0) return false;
         return producto(vm).aproximadamenteIgual(vm.productoEscalar(lambda), tol);
     }
-    public final boolean verificarProyector(BigDecimal tol) { return potencia(2).aproximadamenteIgual(this, tol); }
+    public final boolean verificarProyector(BigDecimal tol) {
+        Complejos.validarTolerancia(tol);
+        return esCuadrada() && potencia(2).aproximadamenteIgual(this, tol);
+    }
     public final boolean verificarUnitaria(BigDecimal tol) { return esUnitariaAproximadamente(tol); }
-    public final boolean verificarHermitica(BigDecimal tol) { return aproximadamenteIgual(adjuntaHermitica(), tol); }
+    public final boolean verificarHermitica(BigDecimal tol) {
+        Complejos.validarTolerancia(tol);
+        return esCuadrada() && aproximadamenteIgual(adjuntaHermitica(), tol);
+    }
     public final boolean verificarCayleyHamilton(BigDecimal tol) {
+        exigirCuadrada();
+        Complejos.validarTolerancia(tol);
         return evaluarPolinomio(coeficientesPolinomioCaracteristico()).normaFrobenius().compareTo(tol) <= 0;
     }
+
+    private boolean esTriangularInferiorAprox(M mat, BigDecimal tol, boolean unitariaDiagonal) {
+        for (int i = 0; i < mat.filas(); i++) {
+            for (int j = 0; j < mat.columnas(); j++) {
+                if (j > i && mat.get(i, j).abs(mathContext).compareTo(tol) > 0) return false;
+                if (unitariaDiagonal && i == j && mat.get(i, j).subtract(ONE, mathContext).abs(mathContext).compareTo(tol) > 0)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean esTriangularSuperiorAprox(M mat, BigDecimal tol) {
+        for (int i = 0; i < mat.filas(); i++) {
+            for (int j = 0; j < Math.min(i, mat.columnas()); j++) {
+                if (mat.get(i, j).abs(mathContext).compareTo(tol) > 0) return false;
+            }
+        }
+        return true;
+    }
+
     public final BigDecimal residuoAXmenosB(MatrizCompleja x, MatrizCompleja b) {
         return producto(x).resta(b).normaFrobenius();
     }
@@ -3204,22 +4588,37 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M derivarElementoAElemento(UnaryOperator<BigComplex> derivada) { return map(derivada); }
     public final M integrarElementoAElemento(UnaryOperator<BigComplex> primitiva) { return map(primitiva); }
     public final M diferencialDeProducto(MatrizCompleja dA, MatrizCompleja b, MatrizCompleja dB) {
+        mismasDimensiones(dA);
+        validarProductoCompatible(b);
         M da = comoEste(dA), bm = comoEste(b), db = comoEste(dB);
+        bm.mismasDimensiones(db);
         return da.producto(bm).suma(producto(db));
     }
     public final M diferencialDeInversa(MatrizCompleja dA) {
+        exigirCuadrada();
+        mismasDimensiones(dA);
         M inv = inversa();
         return inv.producto(dA).producto(inv).opuesta();
     }
+    /** Diferencial del determinante mediante la fórmula de Jacobi: tr(adj(A) · dA), válida también para A singular. */
     public final BigComplex diferencialDeDeterminante(MatrizCompleja dA) {
-        return determinante().multiply(inversa().producto(dA).traza(), mathContext);
+        exigirCuadrada();
+        mismasDimensiones(dA);
+        return adjuntaClasica().producto(dA).traza();
     }
     public final M gradienteDeTraza() { exigirCuadrada(); return identidadInterna(filas); }
     public final M gradienteFormaCuadratica(BigComplex[] x) {
+        exigirCuadrada();
+        Objects.requireNonNull(x, "El vector x no puede ser null");
         if (x.length != filas) throw new DimensionMatrizException("Vector incompatible");
         BigComplex[][] d = new BigComplex[filas][filas];
-        for (int i = 0; i < filas; i++) for (int j = 0; j < filas; j++)
-            d[i][j] = x[i].conjugate().multiply(x[j], mathContext);
+        for (int i = 0; i < filas; i++) {
+            BigComplex xi = Objects.requireNonNull(x[i], "Elemento nulo en vector x");
+            for (int j = 0; j < filas; j++) {
+                BigComplex xj = Objects.requireNonNull(x[j], "Elemento nulo en vector x");
+                d[i][j] = r(xi.conjugate().multiply(xj, mathContext));
+            }
+        }
         return crear(d, mathContext, tolerancia);
     }
     public final M jacobiano(UnaryOperator<BigComplex> derivada) { return derivarElementoAElemento(derivada); }
@@ -3235,7 +4634,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M integralNumerica(java.util.function.Function<BigDecimal, ? extends MatrizCompleja> funcion,
                                    BigDecimal a, BigDecimal b, int intervalos) {
-        Objects.requireNonNull(funcion);
+        Objects.requireNonNull(funcion, "La función no puede ser null");
+        Objects.requireNonNull(a, "El límite inferior no puede ser null");
+        Objects.requireNonNull(b, "El límite superior no puede ser null");
         if (intervalos <= 0) throw new IllegalArgumentException("Intervalos no positivos");
         BigDecimal h = b.subtract(a, mathContext).divide(BigDecimal.valueOf(intervalos), mathContext);
         M suma = comoEste(funcion.apply(a)).suma(comoEste(funcion.apply(b))).dividirPorEscalar(BigDecimal.TWO);

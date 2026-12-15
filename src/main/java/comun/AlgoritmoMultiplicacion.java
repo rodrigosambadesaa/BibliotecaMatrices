@@ -17,5 +17,7 @@ public enum AlgoritmoMultiplicacion {
     /** Generalización de Strassen mediante relleno con ceros hasta la siguiente potencia de 2. */
     STRASSEN_RELLENO,
     /** Variante Strassen-Winograd (7 productos y 15 sumas/restas por nivel) para cualquier tamaño. */
-    STRASSEN_WINOGRAD
+    STRASSEN_WINOGRAD,
+    /** Algoritmo 3M de Gauss para matrices complejas (3 productos reales en lugar de 4). */
+    TRES_M
 }

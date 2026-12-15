@@ -236,7 +236,8 @@ public final class BibliotecaMatricesApp {
             return tipo == array.Matriz.class ? array.Matriz.diagonal(Complejos.de(2), Complejos.de(3))
                     : lista.Matriz.diagonal(Complejos.de(2), Complejos.de(3));
         }
-        if (nombre.equals("inversaTriangular")) {
+        if (nombre.equals("inversaTriangular") || nombre.equals("sustitucionAdelante")
+                || nombre.equals("sustitucionAtras")) {
             return tipo == array.Matriz.class ? array.Matriz.diagonal(Complejos.de(2), Complejos.de(3))
                     : lista.Matriz.diagonal(Complejos.de(2), Complejos.de(3));
         }
@@ -298,6 +299,9 @@ public final class BibliotecaMatricesApp {
             if (metodo.equals("hankel")) return posicion == 0
                     ? new BigComplex[]{BigComplex.ONE, Complejos.de(2)}
                     : new BigComplex[]{Complejos.de(2), Complejos.de(3)};
+            if (metodo.equals("distribuirTrasPasos")) {
+                return new BigComplex[]{Complejos.de("0.5"), Complejos.de("0.5")};
+            }
             return new BigComplex[]{BigComplex.ONE, BigComplex.ONE};
         }
         if (t == BigComplex[][].class) {

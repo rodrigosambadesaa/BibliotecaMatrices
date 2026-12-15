@@ -1,6 +1,8 @@
 package otros;
 
 import comun.excepciones.DimensionMatrizException;
+import comun.excepciones.IndiceMatrizException;
+import comun.excepciones.MatrizNoCuadradaException;
 import comun.excepciones.MatrizSingularException;
 import comun.excepciones.OperacionNoDefinidaException;
 
@@ -9,14 +11,15 @@ import java.util.Objects;
 
 /**
  * Matriz sobre el cuerpo primo F_p. El constructor verifica primalidad y todas
- * las operaciones normalizan residuos a [0,p).
+ * las operaciones normalizan residuos a [0, p) usando aritmética de 64 bits
+ * para evitar desbordamientos en módulos primos grandes.
  */
 public final class MatrizModular {
     private final int[][] datos;
     private final int modulo;
 
     public MatrizModular(int[][] entrada, int modulo) {
-        Objects.requireNonNull(entrada);
+        Objects.requireNonNull(entrada, "Los datos modulares no pueden ser null");
         if (!esPrimo(modulo)) throw new OperacionNoDefinidaException("El módulo debe ser primo");
         if (entrada.length == 0 || entrada[0] == null || entrada[0].length == 0)
             throw new DimensionMatrizException("Matriz modular vacía");
@@ -28,92 +31,249 @@ public final class MatrizModular {
             for (int j = 0; j < datos[i].length; j++) datos[i][j] = normalizar(entrada[i][j]);
         }
     }
+
+    public static MatrizModular cero(int filas, int columnas, int modulo) {
+        if (filas <= 0 || columnas <= 0) throw new DimensionMatrizException("Dimensiones modulares inválidas");
+        return new MatrizModular(new int[filas][columnas], modulo);
+    }
+
+    public static MatrizModular identidad(int orden, int modulo) {
+        if (orden <= 0) throw new DimensionMatrizException("El orden modular debe ser positivo");
+        int[][] r = new int[orden][orden];
+        for (int i = 0; i < orden; i++) r[i][i] = 1;
+        return new MatrizModular(r, modulo);
+    }
+
     public int filas() { return datos.length; }
     public int columnas() { return datos[0].length; }
     public int modulo() { return modulo; }
-    public int get(int i, int j) { return datos[i][j]; }
+    public boolean esCuadrada() { return filas() == columnas(); }
+
+    public int get(int i, int j) {
+        if (i < 0 || i >= filas() || j < 0 || j >= columnas()) {
+            throw new IndiceMatrizException("Índice (" + i + "," + j + ") fuera de " + filas() + "x" + columnas());
+        }
+        return datos[i][j];
+    }
+
     public int[][] getMatriz() {
         int[][] c = new int[filas()][];
         for (int i = 0; i < filas(); i++) c[i] = datos[i].clone();
         return c;
     }
+
     public MatrizModular suma(MatrizModular otra) {
-        exigirCompatible(otra, true); int[][] r = new int[filas()][columnas()];
-        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) r[i][j] = normalizar(datos[i][j] + otra.datos[i][j]);
+        exigirCompatible(otra, true);
+        int[][] r = new int[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++)
+                r[i][j] = normalizar((long) datos[i][j] + otra.datos[i][j]);
         return new MatrizModular(r, modulo);
     }
+
+    public MatrizModular resta(MatrizModular otra) {
+        exigirCompatible(otra, true);
+        int[][] r = new int[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++)
+                r[i][j] = normalizar((long) datos[i][j] - otra.datos[i][j]);
+        return new MatrizModular(r, modulo);
+    }
+
+    public MatrizModular opuesta() {
+        int[][] r = new int[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) r[i][j] = normalizar(-(long) datos[i][j]);
+        return new MatrizModular(r, modulo);
+    }
+
+    public MatrizModular productoEscalar(int escalar) {
+        long e = normalizar(escalar);
+        int[][] r = new int[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) r[i][j] = normalizar(datos[i][j] * e);
+        return new MatrizModular(r, modulo);
+    }
+
+    public MatrizModular traspuesta() {
+        int[][] r = new int[columnas()][filas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) r[j][i] = datos[i][j];
+        return new MatrizModular(r, modulo);
+    }
+
+    public int traza() {
+        exigirCuadrada();
+        long suma = 0;
+        for (int i = 0; i < filas(); i++) suma = normalizar(suma + datos[i][i]);
+        return (int) suma;
+    }
+
     public MatrizModular producto(MatrizModular otra) {
         exigirCompatible(otra, false);
         if (columnas() != otra.filas()) throw new DimensionMatrizException("Producto modular incompatible");
         int[][] r = new int[filas()][otra.columnas()];
-        for (int i = 0; i < filas(); i++) for (int j = 0; j < otra.columnas(); j++)
-            for (int k = 0; k < columnas(); k++) r[i][j] = normalizar(r[i][j] + datos[i][k] * otra.datos[k][j]);
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < otra.columnas(); j++) {
+                long acum = 0;
+                for (int k = 0; k < columnas(); k++) {
+                    acum = normalizar(acum + (long) datos[i][k] * otra.datos[k][j]);
+                }
+                r[i][j] = (int) acum;
+            }
         return new MatrizModular(r, modulo);
     }
+
+    public MatrizModular potencia(int exponente) {
+        exigirCuadrada();
+        if (exponente == Integer.MIN_VALUE) {
+            return inversa().potencia(Integer.MAX_VALUE).producto(inversa());
+        }
+        if (exponente < 0) return inversa().potencia(-exponente);
+        MatrizModular resultado = identidad(filas(), modulo);
+        MatrizModular base = this;
+        int e = exponente;
+        while (e > 0) {
+            if ((e & 1) == 1) resultado = resultado.producto(base);
+            e >>>= 1;
+            if (e > 0) base = base.producto(base);
+        }
+        return resultado;
+    }
+
     public int determinante() {
-        if (filas() != columnas()) throw new DimensionMatrizException("Determinante modular exige matriz cuadrada");
-        int[][] a = getMatriz(); int det = 1;
+        exigirCuadrada();
+        int[][] a = getMatriz();
+        long det = 1;
         for (int k = 0; k < filas(); k++) {
-            int p = k; while (p < filas() && a[p][k] == 0) p++;
+            int p = k;
+            while (p < filas() && a[p][k] == 0) p++;
             if (p == filas()) return 0;
-            if (p != k) { int[] t = a[p]; a[p] = a[k]; a[k] = t; det = normalizar(-det); }
+            if (p != k) {
+                int[] t = a[p];
+                a[p] = a[k];
+                a[k] = t;
+                det = normalizar(-det);
+            }
             det = normalizar(det * a[k][k]);
             int inv = inverso(a[k][k]);
             for (int i = k + 1; i < filas(); i++) {
-                int f = normalizar(a[i][k] * inv);
-                for (int j = k; j < columnas(); j++) a[i][j] = normalizar(a[i][j] - f * a[k][j]);
+                long f = normalizar((long) a[i][k] * inv);
+                for (int j = k; j < columnas(); j++) {
+                    a[i][j] = normalizar(a[i][j] - f * a[k][j]);
+                }
             }
         }
-        return det;
+        return (int) det;
     }
-    public int rango() {
-        return gauss().pivotes;
-    }
+
+    public int rango() { return gauss().pivotes; }
     public MatrizModular gaussReducida() { return new MatrizModular(gauss().datos, modulo); }
+
     public MatrizModular inversa() {
-        if (filas() != columnas()) throw new DimensionMatrizException("Inversa modular exige matriz cuadrada");
-        int n = filas(); int[][] aug = new int[n][2 * n];
-        for (int i = 0; i < n; i++) { System.arraycopy(datos[i], 0, aug[i], 0, n); aug[i][n + i] = 1; }
-        ResultadoGauss g = gauss(aug);
+        exigirCuadrada();
+        int n = filas();
+        int[][] aug = new int[n][2 * n];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(datos[i], 0, aug[i], 0, n);
+            aug[i][n + i] = 1;
+        }
+        ResultadoGauss g = gauss(aug, n);
         if (g.pivotes != n) throw new MatrizSingularException("Matriz singular módulo " + modulo);
         int[][] inv = new int[n][n];
         for (int i = 0; i < n; i++) System.arraycopy(g.datos[i], n, inv[i], 0, n);
         return new MatrizModular(inv, modulo);
     }
-    private ResultadoGauss gauss() { return gauss(getMatriz()); }
-    private ResultadoGauss gauss(int[][] a) {
+
+    /** Resuelve el sistema A X = B sobre F_p cuando A es cuadrada invertible. */
+    public MatrizModular resolverSistema(MatrizModular b) {
+        exigirCuadrada();
+        exigirCompatible(b, false);
+        if (b.filas() != filas()) throw new DimensionMatrizException("Dimensiones incompatibles en sistema modular");
+        int n = filas();
+        int m = b.columnas();
+        int[][] aug = new int[n][n + m];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(datos[i], 0, aug[i], 0, n);
+            System.arraycopy(b.datos[i], 0, aug[i], n, m);
+        }
+        ResultadoGauss g = gauss(aug, n);
+        if (g.pivotes != n) throw new MatrizSingularException("Sistema modular con matriz singular módulo " + modulo);
+        int[][] x = new int[n][m];
+        for (int i = 0; i < n; i++) System.arraycopy(g.datos[i], n, x[i], 0, m);
+        return new MatrizModular(x, modulo);
+    }
+
+    public boolean verificarInversa(MatrizModular candidata) {
+        Objects.requireNonNull(candidata, "La matriz candidata no puede ser null");
+        if (!esCuadrada() || !candidata.esCuadrada() || filas() != candidata.filas() || modulo != candidata.modulo)
+            return false;
+        MatrizModular id = identidad(filas(), modulo);
+        return producto(candidata).equals(id) && candidata.producto(this).equals(id);
+    }
+
+    private ResultadoGauss gauss() { return gauss(getMatriz(), columnas()); }
+
+    private ResultadoGauss gauss(int[][] a, int columnasPivote) {
         int fila = 0;
-        for (int col = 0; col < a[0].length && fila < a.length; col++) {
-            int p = fila; while (p < a.length && a[p][col] == 0) p++;
+        for (int col = 0; col < columnasPivote && fila < a.length; col++) {
+            int p = fila;
+            while (p < a.length && a[p][col] == 0) p++;
             if (p == a.length) continue;
-            int[] t = a[p]; a[p] = a[fila]; a[fila] = t;
-            int inv = inverso(a[fila][col]);
+            int[] t = a[p];
+            a[p] = a[fila];
+            a[fila] = t;
+            long inv = inverso(a[fila][col]);
             for (int j = col; j < a[0].length; j++) a[fila][j] = normalizar(a[fila][j] * inv);
-            for (int i = 0; i < a.length; i++) if (i != fila) {
-                int f = a[i][col];
-                for (int j = col; j < a[0].length; j++) a[i][j] = normalizar(a[i][j] - f * a[fila][j]);
+            for (int i = 0; i < a.length; i++) {
+                if (i != fila && a[i][col] != 0) {
+                    long f = a[i][col];
+                    for (int j = col; j < a[0].length; j++) {
+                        a[i][j] = normalizar(a[i][j] - f * a[fila][j]);
+                    }
+                }
             }
             fila++;
         }
         return new ResultadoGauss(a, fila);
     }
+
     private int inverso(int a) {
-        int t = 0, nt = 1, r = modulo, nr = normalizar(a);
-        while (nr != 0) { int q = r / nr; int x = t - q * nt; t = nt; nt = x; x = r - q * nr; r = nr; nr = x; }
-        if (r != 1) throw new OperacionNoDefinidaException("Elemento no invertible");
+        long t = 0, nt = 1, r = modulo, nr = normalizar(a);
+        while (nr != 0) {
+            long q = r / nr;
+            long x = t - q * nt;
+            t = nt;
+            nt = x;
+            x = r - q * nr;
+            r = nr;
+            nr = x;
+        }
+        if (r != 1) throw new OperacionNoDefinidaException("Elemento no invertible módulo " + modulo);
         return normalizar(t);
     }
-    private int normalizar(int x) { return Math.floorMod(x, modulo); }
-    private void exigirCompatible(MatrizModular o, boolean dimensiones) {
-        if (o == null || modulo != o.modulo || (dimensiones && (filas() != o.filas() || columnas() != o.columnas())))
-            throw new DimensionMatrizException("Matrices modulares incompatibles");
+
+    private int normalizar(long x) { return Math.floorMod(x, modulo); }
+
+    private void exigirCuadrada() {
+        if (!esCuadrada()) throw new MatrizNoCuadradaException("La operación modular exige matriz cuadrada");
     }
+
+    private void exigirCompatible(MatrizModular o, boolean dimensiones) {
+        Objects.requireNonNull(o, "La matriz modular no puede ser null");
+        if (modulo != o.modulo) throw new OperacionNoDefinidaException("Módulos distintos: " + modulo + " y " + o.modulo);
+        if (dimensiones && (filas() != o.filas() || columnas() != o.columnas()))
+            throw new DimensionMatrizException("Matrices modulares de dimensiones distintas");
+    }
+
     private static boolean esPrimo(int n) {
         if (n < 2) return false;
         for (int i = 2; (long) i * i <= n; i++) if (n % i == 0) return false;
         return true;
     }
+
     private record ResultadoGauss(int[][] datos, int pivotes) {}
+
     @Override public boolean equals(Object o) {
         return o instanceof MatrizModular m && modulo == m.modulo && Arrays.deepEquals(datos, m.datos);
     }

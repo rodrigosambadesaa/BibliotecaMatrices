@@ -162,7 +162,7 @@ Las dos implementaciones ofrecen la misma API de instancia:
   concatenación, redimensión, `map` y `zip`.
 - Aritmética: suma, resta, opuesta, escalares, productos matricial (clásico,
   por bloques, divide y vencerás, Winograd, Strassen clásico potencia de 2,
-  Strassen general por peeling, Strassen con relleno y Strassen-Winograd,
+  Strassen general por peeling, Strassen con relleno, Strassen-Winograd y 3M,
   seleccionables vía `AlgoritmoMultiplicacion`), Hadamard,
   Kronecker, Khatri-Rao, interior, exterior y Frobenius, potencias, formas
   bilineal, sesquilineal y cuadrática.
@@ -176,11 +176,12 @@ Las dos implementaciones ofrecen la misma API de instancia:
   reflexión, reducibilidad y dominancia diagonal.
 - Eliminación: operaciones elementales de filas y columnas, Gauss,
   Gauss-Jordan, RREF, pivotes, rango y nulidad, con traza detallada.
-- Determinantes: Gauss, Laplace, LU, Bareiss compatible, 2×2, Sarrus,
-  menores, cofactores, adjunta clásica y Schur.
-- Inversas y sistemas: Gauss-Jordan, adjunta, LU, diagonal, triangular,
-  bloques, pseudoinversa, ecuaciones matriciales, Rouché-Frobenius, Cramer,
-  mínimos cuadrados y bases de los cuatro espacios fundamentales.
+- Determinantes: Gauss, Laplace, LU, Bareiss libre de fracciones, Cholesky, QR,
+  2×2, Sarrus directo 3×3, menores, cofactores, adjunta clásica y Schur.
+- Inversas y sistemas: Gauss-Jordan, adjunta, LU, Cholesky, diagonal, triangular
+  directa, bloques, Newton-Schulz, Sherman-Morrison, pseudoinversa, sustitución
+  adelante/atrás, Thomas (TDMA), ecuaciones matriciales, Rouché-Frobenius, Cramer,
+  mínimos cuadrados (normal, QR y SVD) y bases de los cuatro espacios fundamentales.
 - Normas y condición: traza, normas uno, infinito, máximo, Frobenius,
   espectral, nuclear y dos; radio espectral, condición y ángulo Frobenius.
 - Espectro: polinomio característico por Faddeev-LeVerrier, autovalores por
@@ -191,8 +192,9 @@ Las dos implementaciones ofrecen la misma API de instancia:
   LDL*, SVD, polar, Schur, Hessenberg, bidiagonal, rango, CUR y NMF.
 - Ortogonalidad: normalización, Gram-Schmidt, Gram, bases ortonormales,
   complementos y proyectores.
-- Funciones: polinomios, exponencial por serie/escalado y diagonalización,
-  logaritmo y raíz principales, seno, coseno, tangente, hiperbólicas, signo,
+- Funciones: polinomios, exponencial por serie, Padé [13/13] y diagonalización,
+  derivada de Fréchet exponencial, logaritmo y raíz principales con validación de
+  corte de rama, seno, coseno, tangente, hiperbólicas, signo (Newton-Roberts),
   valor absoluto y funciones racionales o analíticas.
 - Cálculo: diferenciales de producto, inversa y determinante, gradientes,
   jacobiano, hessiano, derivación central e integración trapezoidal.
