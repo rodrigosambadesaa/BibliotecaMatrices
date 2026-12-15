@@ -21,6 +21,7 @@ import comun.resultados.ResultadoSistema;
 import comun.resultados.TipoSolucion;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -340,6 +341,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return productoEscalar(BigComplex.valueOf(Objects.requireNonNull(escalar)));
     }
 
+    public final M productoEscalar(BigInteger escalar) {
+        return productoEscalar(new BigDecimal(Objects.requireNonNull(escalar, "El escalar no puede ser null")));
+    }
+
     public final M productoEscalar(double escalar) {
         if (!Double.isFinite(escalar)) throw new IllegalArgumentException("El escalar debe ser finito");
         return productoEscalar(Complejos.de(escalar));
@@ -353,6 +358,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M dividirPorEscalar(BigDecimal escalar) {
         return dividirPorEscalar(BigComplex.valueOf(Objects.requireNonNull(escalar)));
+    }
+
+    public final M dividirPorEscalar(BigInteger escalar) {
+        return dividirPorEscalar(new BigDecimal(Objects.requireNonNull(escalar, "El escalar no puede ser null")));
     }
 
     public final M dividirPorEscalar(double escalar) {
@@ -930,30 +939,35 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return salida;
     }
 
-    public final M potencia(int exponente) { return potenciaRapida(exponente); }
+    public final M potencia(int exponente) { return potenciaRapida(BigInteger.valueOf(exponente)); }
 
-    public final M potenciaRapida(int exponente) {
+    public final M potencia(BigInteger exponente) { return potenciaRapida(exponente); }
+
+    public final M potenciaRapida(int exponente) { return potenciaRapida(BigInteger.valueOf(exponente)); }
+
+    /** Exponenciación binaria matricial para exponentes enteros de precisión arbitraria. */
+    public final M potenciaRapida(BigInteger exponente) {
         exigirCuadrada();
-        if (exponente < 0) return potenciaNegativa(exponente);
+        Objects.requireNonNull(exponente, "El exponente no puede ser null");
+        if (exponente.signum() < 0) return potenciaNegativa(exponente);
         M resultado = identidadInterna(filas);
         M base = comoEste(this);
-        int e = exponente;
-        while (e > 0) {
-            if ((e & 1) == 1) resultado = resultado.producto(base);
-            e >>>= 1;
-            if (e > 0) base = base.producto(base);
+        BigInteger e = exponente;
+        while (e.signum() > 0) {
+            if (e.testBit(0)) resultado = resultado.producto(base);
+            e = e.shiftRight(1);
+            if (e.signum() > 0) base = base.producto(base);
         }
         return resultado;
     }
 
-    public final M potenciaNegativa(int exponente) {
+    public final M potenciaNegativa(int exponente) { return potenciaNegativa(BigInteger.valueOf(exponente)); }
+
+    public final M potenciaNegativa(BigInteger exponente) {
         exigirCuadrada();
-        if (exponente >= 0) throw new IllegalArgumentException("El exponente debe ser negativo");
-        M inv = inversa();
-        if (exponente == Integer.MIN_VALUE) {
-            return inv.potenciaRapida(Integer.MAX_VALUE).producto(inv);
-        }
-        return inv.potenciaRapida(-exponente);
+        Objects.requireNonNull(exponente, "El exponente no puede ser null");
+        if (exponente.signum() >= 0) throw new IllegalArgumentException("El exponente debe ser negativo");
+        return inversa().potenciaRapida(exponente.negate());
     }
 
     public final M productoHadamard(MatrizCompleja otra) {
@@ -2471,7 +2485,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return r(s);
     }
 
-    public final BigComplex trazaDePotencia(int exponente) { return potencia(exponente).traza(); }
+    public final BigComplex trazaDePotencia(int exponente) { return trazaDePotencia(BigInteger.valueOf(exponente)); }
+    public final BigComplex trazaDePotencia(BigInteger exponente) { return potencia(exponente).traza(); }
     public final BigDecimal normaFrobenius() {
         BigDecimal s = BigDecimal.ZERO;
         for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
@@ -2984,21 +2999,22 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final boolean verificarCayleyHamilton() { return evaluarPolinomio(coeficientesPolinomioCaracteristico()).esNula(); }
 
+    public final M potenciaPorCayleyHamilton(int exponente) {
+        return potenciaPorCayleyHamilton(BigInteger.valueOf(exponente));
+    }
+
     /**
      * Calcula A^exponente reduciendo x^exponente módulo el polinomio característico p_A(x)
      * en el anillo C[x]/(p_A(x)) y evaluando el polinomio residuo de grado < n.
      */
-    public final M potenciaPorCayleyHamilton(int exponente) {
+    public final M potenciaPorCayleyHamilton(BigInteger exponente) {
         exigirCuadrada();
-        if (exponente < 0) {
-            M inv = inversa();
-            if (exponente == Integer.MIN_VALUE) {
-                return inv.potenciaPorCayleyHamilton(Integer.MAX_VALUE).producto(inv);
-            }
-            return inv.potenciaPorCayleyHamilton(-exponente);
+        Objects.requireNonNull(exponente, "El exponente no puede ser null");
+        if (exponente.signum() < 0) {
+            return inversa().potenciaPorCayleyHamilton(exponente.negate());
         }
         int n = filas;
-        if (exponente < n) return potenciaRapida(exponente);
+        if (exponente.compareTo(BigInteger.valueOf(n)) < 0) return potenciaRapida(exponente);
         BigComplex[] pDesc = coeficientesPolinomioCaracteristico();
         // Representación ascendente del polinomio residuo: r[k] es el coeficiente de x^k
         BigComplex[] res = new BigComplex[n];
@@ -3009,21 +3025,21 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (n == 1) {
             BigComplex raiz = pDesc[1].negate();
             BigComplex val = ONE;
-            int e = exponente;
+            BigInteger e = exponente;
             BigComplex f = raiz;
-            while (e > 0) {
-                if ((e & 1) == 1) val = r(val.multiply(f, mathContext));
-                e >>>= 1;
-                if (e > 0) f = r(f.multiply(f, mathContext));
+            while (e.signum() > 0) {
+                if (e.testBit(0)) val = r(val.multiply(f, mathContext));
+                e = e.shiftRight(1);
+                if (e.signum() > 0) f = r(f.multiply(f, mathContext));
             }
             return identidadInterna(1).productoEscalar(val);
         }
         base[1] = ONE;
-        int e = exponente;
-        while (e > 0) {
-            if ((e & 1) == 1) res = multiplicarPolinomiosModulo(res, base, pDesc);
-            e >>>= 1;
-            if (e > 0) base = multiplicarPolinomiosModulo(base, base, pDesc);
+        BigInteger e = exponente;
+        while (e.signum() > 0) {
+            if (e.testBit(0)) res = multiplicarPolinomiosModulo(res, base, pDesc);
+            e = e.shiftRight(1);
+            if (e.signum() > 0) base = multiplicarPolinomiosModulo(base, base, pDesc);
         }
         BigComplex[] desc = new BigComplex[n];
         for (int k = 0; k < n; k++) desc[k] = res[n - 1 - k];
@@ -3665,18 +3681,22 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         throw new comun.excepciones.ConvergenciaException("El logaritmo no convergió");
     }
 
-    public final M raizCuadradaPrincipal() { return raizKesimaPrincipal(2); }
-    public final M raizKesimaPrincipal(int k) {
+    public final M raizCuadradaPrincipal() { return raizKesimaPrincipal(BigInteger.TWO); }
+    public final M raizKesimaPrincipal(int k) { return raizKesimaPrincipal(BigInteger.valueOf(k)); }
+    public final M raizKesimaPrincipal(BigInteger k) {
         exigirCuadrada();
-        if (k <= 0) throw new IllegalArgumentException("Índice de raíz no positivo");
-        if (k == 1) return comoEste(this);
+        Objects.requireNonNull(k, "El índice de raíz no puede ser null");
+        if (k.signum() <= 0) throw new IllegalArgumentException("Índice de raíz no positivo");
+        if (k.equals(BigInteger.ONE)) return comoEste(this);
+        BigDecimal kk = new BigDecimal(k);
         if (esDiagonal()) return mapPosicional((i, j, z) -> i == j
-                ? BigComplexMath.root(z, BigComplex.valueOf(BigDecimal.valueOf(k)), mathContext) : ZERO);
+                ? BigComplexMath.root(z, BigComplex.valueOf(kk), mathContext) : ZERO);
         if (esSingular()) throw new OperacionNoDefinidaException("La raíz principal iterativa requiere matriz invertible");
         M x = identidadInterna(filas);
-        BigDecimal km1 = BigDecimal.valueOf(k - 1L), kk = BigDecimal.valueOf(k);
+        BigInteger kMenos1Int = k.subtract(BigInteger.ONE);
+        BigDecimal km1 = new BigDecimal(kMenos1Int);
         for (int it = 0; it < 200; it++) {
-            M siguiente = x.productoEscalar(km1).suma(producto(x.potencia(k - 1).inversa())).dividirPorEscalar(kk);
+            M siguiente = x.productoEscalar(km1).suma(producto(x.potencia(kMenos1Int).inversa())).dividirPorEscalar(kk);
             if (siguiente.distanciaFrobenius(x).compareTo(tolerancia) <= 0) return siguiente;
             x = siguiente;
         }
@@ -4292,8 +4312,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return identidadInterna(filas).resta(di.producto(this).producto(di));
     }
     public final M numeroDeRecorridos(int longitud) {
-        if (longitud < 0) throw new IllegalArgumentException("Longitud negativa");
-        exigirAdyacencia(); return potencia(longitud);
+        return numeroDeRecorridos(BigInteger.valueOf(longitud));
+    }
+    public final M numeroDeRecorridos(BigInteger longitud) {
+        Objects.requireNonNull(longitud, "La longitud no puede ser null");
+        if (longitud.signum() < 0) throw new IllegalArgumentException("Longitud negativa");
+        exigirAdyacencia();
+        return potencia(longitud);
     }
     public final boolean[][] clausuraTransitivaBooleana() {
         exigirAdyacencia();
@@ -4326,8 +4351,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M distribuirTrasPasos(BigComplex[] distribucionFila, int pasos) {
+        return distribuirTrasPasos(distribucionFila, BigInteger.valueOf(pasos));
+    }
+    public final M distribuirTrasPasos(BigComplex[] distribucionFila, BigInteger pasos) {
         if (!esMatrizDeTransicion()) throw new OperacionNoDefinidaException("Se requiere matriz de transición");
-        if (pasos < 0) throw new IllegalArgumentException("El número de pasos no puede ser negativo");
+        Objects.requireNonNull(pasos, "El número de pasos no puede ser null");
+        if (pasos.signum() < 0) throw new IllegalArgumentException("El número de pasos no puede ser negativo");
         Objects.requireNonNull(distribucionFila, "La distribución inicial no puede ser null");
         if (distribucionFila.length != filas) throw new DimensionMatrizException("Longitud de distribución incompatible");
         BigDecimal suma = BigDecimal.ZERO;

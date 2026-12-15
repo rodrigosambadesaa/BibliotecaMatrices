@@ -4,6 +4,7 @@ import comun.excepciones.DimensionMatrizException;
 import comun.excepciones.IndiceMatrizException;
 import comun.excepciones.MatrizNoCuadradaException;
 
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -114,15 +115,21 @@ public final class MatrizBooleana {
 
     /** Potencia booleana A^n para n >= 0 (con A^0 = I). */
     public MatrizBooleana potencia(int exponente) {
+        return potencia(BigInteger.valueOf(exponente));
+    }
+
+    /** Potencia booleana A^n para exponentes BigInteger no negativos (con A^0 = I). */
+    public MatrizBooleana potencia(BigInteger exponente) {
         exigirCuadrada();
-        if (exponente < 0) throw new IllegalArgumentException("El exponente booleano no puede ser negativo");
+        Objects.requireNonNull(exponente, "El exponente booleano no puede ser null");
+        if (exponente.signum() < 0) throw new IllegalArgumentException("El exponente booleano no puede ser negativo");
         MatrizBooleana resultado = identidad(filas());
         MatrizBooleana base = this;
-        int e = exponente;
-        while (e > 0) {
-            if ((e & 1) == 1) resultado = resultado.producto(base);
-            e >>>= 1;
-            if (e > 0) base = base.producto(base);
+        BigInteger e = exponente;
+        while (e.signum() > 0) {
+            if (e.testBit(0)) resultado = resultado.producto(base);
+            e = e.shiftRight(1);
+            if (e.signum() > 0) base = base.producto(base);
         }
         return resultado;
     }

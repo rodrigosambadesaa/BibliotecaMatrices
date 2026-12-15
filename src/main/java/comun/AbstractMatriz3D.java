@@ -13,6 +13,7 @@ import comun.resultados.ResultadoSVD;
 import comun.resultados.ResultadoTSVD;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.Arrays;
 import java.util.ArrayList;
@@ -507,8 +508,12 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T parteImaginaria() { return map(z -> BigComplex.valueOf(z.im)); }
     public final T valorAbsoluto() { return map(z -> BigComplex.valueOf(z.abs(mathContext))); }
     public final T potenciaElementos(int exponente) {
-        if (exponente == 0) return rellenar(BigComplex.ONE);
-        if (exponente < 0) {
+        return potenciaElementos(BigInteger.valueOf(exponente));
+    }
+    public final T potenciaElementos(BigInteger exponente) {
+        Objects.requireNonNull(exponente, "El exponente no puede ser null");
+        if (exponente.signum() == 0) return rellenar(BigComplex.ONE);
+        if (exponente.signum() < 0) {
             for (BigComplex valor : flatten()) if (esCero(valor))
                 throw new DivisionPorCeroException("Potencia negativa de un elemento nulo");
         }
@@ -519,6 +524,9 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         return map(x -> x.multiply(escalar, mathContext));
     }
     public final T productoEscalar(BigDecimal escalar) { return productoEscalar(BigComplex.valueOf(Objects.requireNonNull(escalar))); }
+    public final T productoEscalar(BigInteger escalar) {
+        return productoEscalar(new BigDecimal(Objects.requireNonNull(escalar, "El escalar no puede ser null")));
+    }
     public final T productoEscalar(double escalar) {
         if (!Double.isFinite(escalar)) throw new IllegalArgumentException("El escalar debe ser finito");
         return productoEscalar(Complejos.de(escalar));
@@ -529,6 +537,9 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         return map(x -> x.divide(escalar, mathContext));
     }
     public final T dividirPorEscalar(BigDecimal escalar) { return dividirPorEscalar(BigComplex.valueOf(Objects.requireNonNull(escalar))); }
+    public final T dividirPorEscalar(BigInteger escalar) {
+        return dividirPorEscalar(new BigDecimal(Objects.requireNonNull(escalar, "El escalar no puede ser null")));
+    }
     public final T dividirPorEscalar(double escalar) {
         if (!Double.isFinite(escalar)) throw new IllegalArgumentException("El escalar debe ser finito");
         return dividirPorEscalar(Complejos.de(escalar));
@@ -679,14 +690,19 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     public final T potenciaT(int exponente) {
+        return potenciaT(BigInteger.valueOf(exponente));
+    }
+
+    public final T potenciaT(BigInteger exponente) {
+        Objects.requireNonNull(exponente, "El exponente no puede ser null");
         if (filas != columnas) throw new MatrizNoCuadradaException("La potencia T exige capas matriciales cuadradas");
-        T base = exponente < 0 ? inversaT() : crear(copiaDatos(), mathContext, tolerancia);
-        long n = Math.abs((long) exponente);
+        T base = exponente.signum() < 0 ? inversaT() : crear(copiaDatos(), mathContext, tolerancia);
+        BigInteger n = exponente.abs();
         T resultado = identidadTInterna(capas, filas);
-        while (n > 0) {
-            if ((n & 1L) != 0) resultado = resultado.productoT(base);
-            n >>= 1;
-            if (n > 0) base = base.productoT(base);
+        while (n.signum() > 0) {
+            if (n.testBit(0)) resultado = resultado.productoT(base);
+            n = n.shiftRight(1);
+            if (n.signum() > 0) base = base.productoT(base);
         }
         return resultado;
     }
@@ -759,6 +775,13 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         return crear(datos, mathContext, tolerancia);
     }
 
+    /** Desplazamiento circular sobre un eje; admite desplazamientos negativos o arbitrariamente grandes. */
+    public final T desplazarCiclicamente(BigInteger desplazamiento, int eje) {
+        Objects.requireNonNull(desplazamiento, "El desplazamiento no puede ser null");
+        validarEje(eje);
+        return desplazarCiclicamente(desplazamiento.mod(BigInteger.valueOf(tamanoEje(eje))).intValueExact(), eje);
+    }
+
     /** Desplazamiento circular sobre un eje; admite desplazamientos negativos. */
     public final T desplazarCiclicamente(int desplazamiento, int eje) {
         validarEje(eje);
@@ -771,6 +794,12 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
             datos[k][i][j] = get(origen[0], origen[1], origen[2]);
         }
         return crear(datos, mathContext, tolerancia);
+    }
+
+    /** Rota múltiplos de 90 grados en el plano definido por dos ejes (soporta BigInteger). */
+    public final T rotar90(BigInteger veces, int ejeA, int ejeB) {
+        Objects.requireNonNull(veces, "El número de giros no puede ser null");
+        return rotar90(veces.mod(BigInteger.valueOf(4)).intValueExact(), ejeA, ejeB);
     }
 
     /** Rota múltiplos de 90 grados en el plano definido por dos ejes. */
@@ -1493,16 +1522,16 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         return salida;
     }
 
-    private BigComplex potenciaCompleja(BigComplex base, int exponente) {
-        long n = Math.abs((long) exponente);
+    private BigComplex potenciaCompleja(BigComplex base, BigInteger exponente) {
+        BigInteger n = exponente.abs();
         BigComplex resultado = BigComplex.ONE;
         BigComplex factor = base;
-        while (n > 0) {
-            if ((n & 1L) != 0) resultado = resultado.multiply(factor, mathContext);
-            n >>= 1;
-            if (n > 0) factor = factor.multiply(factor, mathContext);
+        while (n.signum() > 0) {
+            if (n.testBit(0)) resultado = resultado.multiply(factor, mathContext);
+            n = n.shiftRight(1);
+            if (n.signum() > 0) factor = factor.multiply(factor, mathContext);
         }
-        return exponente < 0 ? BigComplex.ONE.divide(resultado, mathContext) : resultado;
+        return exponente.signum() < 0 ? BigComplex.ONE.divide(resultado, mathContext) : resultado;
     }
 
     private static void validarLongitudVector(BigComplex[] vector, int longitud) {

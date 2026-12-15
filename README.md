@@ -164,8 +164,10 @@ Las dos implementaciones ofrecen la misma API de instancia:
   por bloques, divide y vencerás, Winograd, Strassen clásico potencia de 2,
   Strassen general por peeling, Strassen con relleno, Strassen-Winograd y 3M,
   seleccionables vía `AlgoritmoMultiplicacion`), Hadamard,
-  Kronecker, Khatri-Rao, interior, exterior y Frobenius, potencias, formas
-  bilineal, sesquilineal y cuadrática.
+  Kronecker, Khatri-Rao, interior, exterior y Frobenius, potencias (exponentes
+  `int` y `BigInteger` de precisión arbitraria, incluida reducción por
+  Cayley-Hamilton, trazas de potencias, raíces $k$-ésimas, recorridos y pasos de
+  Markov), formas bilineal, sesquilineal y cuadrática.
 - Simetrías: transpuesta, conjugada, adjunta hermítica, partes real,
   imaginaria, simétrica, antisimétrica, hermítica y antihermítica, diagonales y
   partes triangulares.

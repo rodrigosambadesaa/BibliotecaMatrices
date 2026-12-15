@@ -17,6 +17,7 @@
 - [x] Acceso, edición funcional y aritmética.
 - [x] Algoritmos de multiplicación matricial (clásico, bloques, divide y vencerás, Winograd, Strassen potencia de 2, Strassen general, relleno, Strassen-Winograd y 3M).
 - [x] Algoritmos directos, espectrales, factorizaciones, funciones matriciales y verificaciones matemáticas completas con restricciones de dominio en 2D, 3D, booleanas y modulares.
+- [x] Sobrecargas con `BigInteger` de precisión arbitraria para potencias (2D, 3D, t-product, booleanas y modulares), Cayley-Hamilton, raíces k-ésimas, recorridos, pasos de Markov, desplazamientos/rotaciones y escalares.
 - [x] Predicados y matrices especiales.
 - [x] Gauss, determinantes, inversas, rango y espacios.
 - [x] Sistemas y factorizaciones.

@@ -6,6 +6,7 @@ import comun.excepciones.MatrizNoCuadradaException;
 import comun.excepciones.MatrizSingularException;
 import comun.excepciones.OperacionNoDefinidaException;
 
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -88,7 +89,12 @@ public final class MatrizModular {
     }
 
     public MatrizModular productoEscalar(int escalar) {
-        long e = normalizar(escalar);
+        return productoEscalar(BigInteger.valueOf(escalar));
+    }
+
+    public MatrizModular productoEscalar(BigInteger escalar) {
+        Objects.requireNonNull(escalar, "El escalar modular no puede ser null");
+        long e = escalar.mod(BigInteger.valueOf(modulo)).longValueExact();
         int[][] r = new int[filas()][columnas()];
         for (int i = 0; i < filas(); i++)
             for (int j = 0; j < columnas(); j++) r[i][j] = normalizar(datos[i][j] * e);
@@ -125,18 +131,21 @@ public final class MatrizModular {
     }
 
     public MatrizModular potencia(int exponente) {
+        return potencia(BigInteger.valueOf(exponente));
+    }
+
+    /** Potencia modular A^exponente en F_p para exponentes enteros de precisión arbitraria. */
+    public MatrizModular potencia(BigInteger exponente) {
         exigirCuadrada();
-        if (exponente == Integer.MIN_VALUE) {
-            return inversa().potencia(Integer.MAX_VALUE).producto(inversa());
-        }
-        if (exponente < 0) return inversa().potencia(-exponente);
+        Objects.requireNonNull(exponente, "El exponente modular no puede ser null");
+        if (exponente.signum() < 0) return inversa().potencia(exponente.negate());
         MatrizModular resultado = identidad(filas(), modulo);
         MatrizModular base = this;
-        int e = exponente;
-        while (e > 0) {
-            if ((e & 1) == 1) resultado = resultado.producto(base);
-            e >>>= 1;
-            if (e > 0) base = base.producto(base);
+        BigInteger e = exponente;
+        while (e.signum() > 0) {
+            if (e.testBit(0)) resultado = resultado.producto(base);
+            e = e.shiftRight(1);
+            if (e.signum() > 0) base = base.producto(base);
         }
         return resultado;
     }

@@ -19,6 +19,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -285,6 +286,9 @@ public final class BibliotecaMatricesApp {
             if (parametro.toLowerCase().contains("omega")) return BigDecimal.ONE;
             if (parametro.toLowerCase().contains("densidad")) return new BigDecimal("0.2");
             return BigDecimal.ONE;
+        }
+        if (t == BigInteger.class) {
+            return metodo.equals("potenciaNegativa") ? BigInteger.valueOf(-2) : BigInteger.TWO;
         }
         if (t == MathContext.class) return MathContext.DECIMAL128;
         if (t == AlgoritmoMultiplicacion.class) return AlgoritmoMultiplicacion.STRASSEN;

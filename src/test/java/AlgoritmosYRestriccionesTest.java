@@ -19,6 +19,7 @@ import otros.MatrizBooleana;
 import otros.MatrizModular;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.List;
 
@@ -387,5 +388,100 @@ class AlgoritmosYRestriccionesTest {
         assertTrue(grande.verificarInversa(invGrande));
         MatrizModular rhs = new MatrizModular(new int[][]{{1}, {2}}, primoGrande);
         assertEquals(rhs, grande.producto(grande.resolverSistema(rhs)));
+    }
+
+    @Test void operacionesConBigIntegerDePrecisionArbitraria() {
+        BigInteger diezALa50 = BigInteger.TEN.pow(50);
+        BigInteger diezALa20 = BigInteger.TEN.pow(20);
+
+        // Matriz periódica de orden 4: P^4 = I
+        array.Matriz rot90 = new array.Matriz(new double[][]{{0, 1}, {-1, 0}});
+        assertTrue(array.Matriz.identidad(2).aproximadamenteIgual(rot90.potencia(diezALa50), TOL));
+        assertTrue(rot90.aproximadamenteIgual(rot90.potencia(diezALa50.add(BigInteger.ONE)), TOL));
+        assertTrue(rot90.opuesta().aproximadamenteIgual(rot90.potenciaNegativa(diezALa50.add(BigInteger.ONE).negate()), TOL));
+        assertTrue(rot90.aproximadamenteIgual(rot90.potenciaPorCayleyHamilton(diezALa50.add(BigInteger.ONE)), TOL));
+        assertTrue(Complejos.aproximadamenteIguales(Complejos.de(2), rot90.trazaDePotencia(diezALa50), TOL, rot90.mathContext()));
+
+        // Bloque unipotente [[1, 1], [0, 1]]^k = [[1, k], [0, 1]] para k > Long.MAX_VALUE
+        lista.Matriz unipotente = new lista.Matriz(new double[][]{{1, 1}, {0, 1}});
+        lista.Matriz potGrande = unipotente.potencia(diezALa20);
+        assertInstanceOf(lista.Matriz.class, potGrande);
+        assertTrue(Complejos.aproximadamenteIguales(BigComplex.valueOf(new BigDecimal(diezALa20)),
+                potGrande.get(0, 1), new BigDecimal("1E-10"), unipotente.mathContext()));
+        assertTrue(Complejos.aproximadamenteIguales(BigComplex.valueOf(new BigDecimal(diezALa20.negate())),
+                unipotente.potencia(diezALa20.negate()).get(0, 1), new BigDecimal("1E-10"), unipotente.mathContext()));
+        BigInteger diezALa12 = BigInteger.TEN.pow(12);
+        assertTrue(unipotente.potencia(diezALa12).aproximadamenteIgual(
+                unipotente.potenciaPorCayleyHamilton(diezALa12), TOL));
+
+        // Escalares BigInteger 2D y 3D
+        BigInteger escGrande = BigInteger.TEN.pow(25);
+        array.Matriz spd = new array.Matriz(new double[][]{{4, 1}, {1, 3}});
+        assertTrue(spd.aproximadamenteIgual(spd.productoEscalar(escGrande).dividirPorEscalar(escGrande), TOL));
+
+        // Raíz k-ésima principal con BigInteger
+        array.Matriz diagPot = array.Matriz.diagonal(Complejos.de(1024), Complejos.de(59049));
+        assertTrue(array.Matriz.diagonal(Complejos.de(2), Complejos.de(3))
+                .aproximadamenteIgual(diagPot.raizKesimaPrincipal(BigInteger.TEN), TOL));
+        assertTrue(spd.raizKesimaPrincipal(BigInteger.valueOf(4)).potencia(BigInteger.valueOf(4))
+                .aproximadamenteIgual(spd, TOL));
+
+        // Recorridos en grafos y cadenas de Markov con BigInteger
+        array.Matriz ciclo2 = new array.Matriz(new double[][]{{0, 1}, {1, 0}});
+        assertEquals(array.Matriz.identidad(2), ciclo2.numeroDeRecorridos(diezALa50));
+        assertEquals(ciclo2, ciclo2.numeroDeRecorridos(diezALa50.add(BigInteger.ONE)));
+
+        array.Matriz markov = new array.Matriz(new double[][]{{0.5, 0.5}, {0.25, 0.75}});
+        array.Matriz dist = markov.distribuirTrasPasos(
+                new BigComplex[]{BigComplex.ONE, BigComplex.ZERO}, BigInteger.TEN.pow(30));
+        assertTrue(markov.distribucionEstacionaria().aproximadamenteIgual(dist, new BigDecimal("1E-15")));
+
+        // 3D: potenciaElementos, potenciaT, desplazarCiclicamente, rotar90, escalares BigInteger
+        array.Matriz3D tI = new array.Matriz3D(new BigComplex[][][]{{{BigComplex.I}}});
+        assertTrue(tI.aproximadamenteIgual(tI.potenciaElementos(diezALa50.add(BigInteger.ONE)), TOL));
+        assertTrue(tI.aproximadamenteIgual(tI.productoEscalar(escGrande).dividirPorEscalar(escGrande), TOL));
+
+        array.Matriz3D tuboRot = new array.Matriz3D(new double[][][]{
+                {{0, 1}, {-1, 0}},
+                {{0, 0}, {0, 0}}
+        });
+        assertTrue(array.Matriz3D.identidadT(2, 2).aproximadamenteIgual(tuboRot.potenciaT(diezALa50), new BigDecimal("1E-15")));
+        assertTrue(tuboRot.aproximadamenteIgual(tuboRot.potenciaT(diezALa50.add(BigInteger.ONE)), new BigDecimal("1E-15")));
+        assertTrue(tuboRot.potenciaT(BigInteger.valueOf(-1))
+                .aproximadamenteIgual(tuboRot.potenciaT(diezALa12.add(BigInteger.ONE).negate()), new BigDecimal("1E-15")));
+
+        array.Matriz3D vol = new array.Matriz3D(new double[][][]{{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}});
+        assertEquals(vol.desplazarCiclicamente(1, 0), vol.desplazarCiclicamente(diezALa50.add(BigInteger.ONE), 0));
+        assertEquals(vol.rotar90(1, 1, 2), vol.rotar90(diezALa50.add(BigInteger.ONE), 1, 2));
+
+        // MatrizBooleana y MatrizModular con BigInteger
+        MatrizBooleana ciclo3 = new MatrizBooleana(new boolean[][]{
+                {false, true, false},
+                {false, false, true},
+                {true, false, false}
+        });
+        BigInteger mult3 = BigInteger.valueOf(3).multiply(BigInteger.TEN.pow(40));
+        assertEquals(MatrizBooleana.identidad(3), ciclo3.potencia(mult3));
+        assertEquals(ciclo3, ciclo3.potencia(mult3.add(BigInteger.ONE)));
+
+        int primo = 1_000_000_007;
+        MatrizModular fib = new MatrizModular(new int[][]{{1, 1}, {1, 0}}, primo);
+        MatrizModular fibPos = fib.potencia(diezALa50);
+        MatrizModular fibNeg = fib.potencia(diezALa50.negate());
+        assertEquals(MatrizModular.identidad(2, primo), fibPos.producto(fibNeg));
+        assertEquals(fib.productoEscalar(diezALa50.mod(BigInteger.valueOf(primo)).intValueExact()),
+                fib.productoEscalar(diezALa50));
+
+        // Validaciones de nulos y rangos en sobrecargas BigInteger
+        assertThrows(NullPointerException.class, () -> spd.potencia((BigInteger) null));
+        assertThrows(NullPointerException.class, () -> spd.raizKesimaPrincipal((BigInteger) null));
+        assertThrows(IllegalArgumentException.class, () -> spd.potenciaNegativa(BigInteger.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> spd.potenciaNegativa(BigInteger.ONE));
+        assertThrows(IllegalArgumentException.class, () -> spd.raizKesimaPrincipal(BigInteger.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> ciclo2.numeroDeRecorridos(BigInteger.valueOf(-1)));
+        assertThrows(IllegalArgumentException.class, () -> markov.distribuirTrasPasos(
+                new BigComplex[]{Complejos.de("0.5"), Complejos.de("0.5")}, BigInteger.valueOf(-1)));
+        assertThrows(IllegalArgumentException.class, () -> ciclo3.potencia(BigInteger.valueOf(-1)));
+        assertThrows(NullPointerException.class, () -> fib.potencia((BigInteger) null));
     }
 }
