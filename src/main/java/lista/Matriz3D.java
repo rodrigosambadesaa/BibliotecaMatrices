@@ -9,6 +9,7 @@ import comun.excepciones.DimensionMatrizException;
 import comun.excepciones.OperacionNoDefinidaException;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,11 @@ public final class Matriz3D extends AbstractMatriz3D<Matriz3D, Matriz> {
 
     public Matriz3D(int capas, int filas, int columnas) {
         this(capas, filas, columnas, BigComplex.ZERO);
+    }
+
+    public Matriz3D(BigInteger capas, BigInteger filas, BigInteger columnas) {
+        this(exactIntDimension(capas, "capas"), exactIntDimension(filas, "filas"),
+                exactIntDimension(columnas, "columnas"), BigComplex.ZERO);
     }
 
     public Matriz3D(int capas, int filas, int columnas, BigComplex valorInicial) {

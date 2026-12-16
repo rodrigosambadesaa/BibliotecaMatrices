@@ -9,6 +9,7 @@ import comun.excepciones.DimensionMatrizException;
 import comun.excepciones.OperacionNoDefinidaException;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.Objects;
 import java.util.Random;
@@ -19,6 +20,11 @@ public final class Matriz3D extends AbstractMatriz3D<Matriz3D, Matriz> {
 
     public Matriz3D(int capas, int filas, int columnas) {
         this(capas, filas, columnas, BigComplex.ZERO);
+    }
+
+    public Matriz3D(BigInteger capas, BigInteger filas, BigInteger columnas) {
+        this(exactIntDimension(capas, "capas"), exactIntDimension(filas, "filas"),
+                exactIntDimension(columnas, "columnas"), BigComplex.ZERO);
     }
 
     public Matriz3D(int capas, int filas, int columnas, BigComplex valorInicial) {
@@ -74,6 +80,9 @@ public final class Matriz3D extends AbstractMatriz3D<Matriz3D, Matriz> {
     }
 
     public static Matriz3D cero(int capas, int filas, int columnas) { return new Matriz3D(capas, filas, columnas); }
+    public static Matriz3D cero(BigInteger capas, BigInteger filas, BigInteger columnas) {
+        return new Matriz3D(capas, filas, columnas);
+    }
 
     public static Matriz3D unos(int capas, int filas, int columnas) {
         return new Matriz3D(capas, filas, columnas, BigComplex.ONE);
@@ -98,6 +107,7 @@ public final class Matriz3D extends AbstractMatriz3D<Matriz3D, Matriz> {
         for (int n = 0; n < orden; n++) datos[n][n][n] = BigComplex.ONE;
         return new Matriz3D(datos);
     }
+    public static Matriz3D identidad(BigInteger orden) { return identidad(exactIntDimension(orden, "orden")); }
 
     /** Identidad del t-product: identidad 2D en la primera capa y ceros en las demás. */
     public static Matriz3D identidadT(int capas, int orden) {

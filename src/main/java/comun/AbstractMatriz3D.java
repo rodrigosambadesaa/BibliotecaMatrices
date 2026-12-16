@@ -33,22 +33,27 @@ import java.util.function.UnaryOperator;
  */
 public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P extends AbstractMatriz<P>>
         implements Matriz3DCompleja {
-    private final int capas;
-    private final int filas;
-    private final int columnas;
+    private static final BigInteger MAX_INT = BigInteger.valueOf(Integer.MAX_VALUE);
+    private final BigInteger capas;
+    private final BigInteger filas;
+    private final BigInteger columnas;
     private final MathContext mathContext;
     private final BigDecimal tolerancia;
 
     protected AbstractMatriz3D(int capas, int filas, int columnas,
                                MathContext mathContext, BigDecimal tolerancia) {
-        if (capas <= 0 || filas <= 0 || columnas <= 0) {
+        this(BigInteger.valueOf(capas), BigInteger.valueOf(filas), BigInteger.valueOf(columnas),
+                mathContext, tolerancia);
+    }
+
+    protected AbstractMatriz3D(BigInteger capas, BigInteger filas, BigInteger columnas,
+                               MathContext mathContext, BigDecimal tolerancia) {
+        Objects.requireNonNull(capas, "El número de capas no puede ser null");
+        Objects.requireNonNull(filas, "El número de filas no puede ser null");
+        Objects.requireNonNull(columnas, "El número de columnas no puede ser null");
+        if (capas.signum() <= 0 || filas.signum() <= 0 || columnas.signum() <= 0) {
             throw new DimensionMatrizException("Las dimensiones 3D deben ser positivas: "
                     + capas + "x" + filas + "x" + columnas);
-        }
-        try {
-            Math.multiplyExact(capas, Math.multiplyExact(filas, columnas));
-        } catch (ArithmeticException e) {
-            throw new DimensionMatrizException("El tamaño total 3D desborda int: " + capas + "x" + filas + "x" + columnas);
         }
         this.capas = capas;
         this.filas = filas;
@@ -64,21 +69,56 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     protected abstract T crear(BigComplex[][][] datos, MathContext contexto, BigDecimal tolerancia);
     protected abstract P crearPlano(BigComplex[][] datos, MathContext contexto, BigDecimal tolerancia);
 
-    @Override public final int capas() { return capas; }
-    @Override public final int filas() { return filas; }
-    @Override public final int columnas() { return columnas; }
-    public final int getCapas() { return capas; }
-    public final int getFilas() { return filas; }
-    public final int getColumnas() { return columnas; }
-    public final int numeroElementos() { return Math.multiplyExact(capas, Math.multiplyExact(filas, columnas)); }
+    protected static int exactIntDimension(BigInteger valor, String nombre) {
+        Objects.requireNonNull(valor, "La dimensión " + nombre + " no puede ser null");
+        if (valor.signum() <= 0 || valor.compareTo(MAX_INT) > 0) {
+            throw new DimensionMatrizException("La dimensión 3D " + nombre + "=" + valor
+                    + " excede el rango denso [1, Integer.MAX_VALUE]");
+        }
+        return valor.intValueExact();
+    }
+
+    protected static int exactIntIndice(BigInteger indice, BigInteger limite, String nombre) {
+        Objects.requireNonNull(indice, "El índice " + nombre + " no puede ser null");
+        if (indice.signum() < 0 || indice.compareTo(limite) >= 0) {
+            throw new IndiceMatrizException("Índice " + nombre + "=" + indice + " fuera de [0, " + limite + ")");
+        }
+        if (indice.compareTo(MAX_INT) > 0) {
+            throw new DimensionMatrizException("Índice " + nombre + "=" + indice + " excede Integer.MAX_VALUE");
+        }
+        return indice.intValueExact();
+    }
+
+    @Override public final int capas() { return exactIntDimension(capas, "capas"); }
+    @Override public final int filas() { return exactIntDimension(filas, "filas"); }
+    @Override public final int columnas() { return exactIntDimension(columnas, "columnas"); }
+    @Override public final BigInteger capasBig() { return capas; }
+    @Override public final BigInteger filasBig() { return filas; }
+    @Override public final BigInteger columnasBig() { return columnas; }
+    public final int getCapas() { return capas(); }
+    public final int getFilas() { return filas(); }
+    public final int getColumnas() { return columnas(); }
+    public final BigInteger getCapasBig() { return capas; }
+    public final BigInteger getFilasBig() { return filas; }
+    public final BigInteger getColumnasBig() { return columnas; }
+    public final int numeroElementos() { return exactIntDimension(numeroElementosBig(), "numeroElementos"); }
+    @Override public final BigInteger numeroElementosBig() { return capas.multiply(filas).multiply(columnas); }
     @Override public final MathContext mathContext() { return mathContext; }
     @Override public final BigDecimal tolerancia() { return tolerancia; }
     public final BigComplex obtener(int capa, int fila, int columna) { return get(capa, fila, columna); }
+    @Override public final BigComplex get(BigInteger capa, BigInteger fila, BigInteger columna) {
+        return get(exactIntIndice(capa, capas, "capa"),
+                exactIntIndice(fila, filas, "fila"),
+                exactIntIndice(columna, columnas, "columna"));
+    }
+    public final BigComplex obtener(BigInteger capa, BigInteger fila, BigInteger columna) {
+        return get(capa, fila, columna);
+    }
 
     protected final void validarIndice(int capa, int fila, int columna) {
-        if (capa < 0 || capa >= capas || fila < 0 || fila >= filas || columna < 0 || columna >= columnas) {
+        if (capa < 0 || capa >= capas() || fila < 0 || fila >= filas() || columna < 0 || columna >= columnas()) {
             throw new IndiceMatrizException("Índice (" + capa + ',' + fila + ',' + columna + ") fuera de "
-                    + capas + "x" + filas + "x" + columnas);
+                    + capas() + "x" + filas() + "x" + columnas());
         }
     }
 
@@ -99,19 +139,19 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     protected final void mismasDimensiones(Matriz3DCompleja otra) {
         mismaPolitica(otra);
-        if (capas != otra.capas() || filas != otra.filas() || columnas != otra.columnas()) {
+        if (capas() != otra.capas() || filas() != otra.filas() || columnas() != otra.columnas()) {
             throw new DimensionMatrizException("Dimensiones 3D incompatibles: " + dimensiones()
                     + " y " + otra.capas() + "x" + otra.filas() + "x" + otra.columnas());
         }
     }
 
-    public final String dimensiones() { return capas + "x" + filas + "x" + columnas; }
+    public final String dimensiones() { return capas() + "x" + filas() + "x" + columnas(); }
 
     protected final BigComplex[][][] copiaDatos() {
-        BigComplex[][][] copia = new BigComplex[capas][filas][columnas];
-        for (int k = 0; k < capas; k++)
-            for (int i = 0; i < filas; i++)
-                for (int j = 0; j < columnas; j++) copia[k][i][j] = get(k, i, j);
+        BigComplex[][][] copia = new BigComplex[capas()][filas()][columnas()];
+        for (int k = 0; k < capas(); k++)
+            for (int i = 0; i < filas(); i++)
+                for (int j = 0; j < columnas(); j++) copia[k][i][j] = get(k, i, j);
         return copia;
     }
 
@@ -128,27 +168,27 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Corte perpendicular al eje de capas, de tamaño filas × columnas. */
     public final P capa(int capa) {
         validarIndice(capa, 0, 0);
-        BigComplex[][] datos = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) datos[i][j] = get(capa, i, j);
+        BigComplex[][] datos = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) datos[i][j] = get(capa, i, j);
         return crearPlano(datos, mathContext, tolerancia);
     }
 
     /** Corte perpendicular al eje de filas, de tamaño capas × columnas. */
     public final P cortePorFila(int fila) {
         validarIndice(0, fila, 0);
-        BigComplex[][] datos = new BigComplex[capas][columnas];
-        for (int k = 0; k < capas; k++)
-            for (int j = 0; j < columnas; j++) datos[k][j] = get(k, fila, j);
+        BigComplex[][] datos = new BigComplex[capas()][columnas()];
+        for (int k = 0; k < capas(); k++)
+            for (int j = 0; j < columnas(); j++) datos[k][j] = get(k, fila, j);
         return crearPlano(datos, mathContext, tolerancia);
     }
 
     /** Corte perpendicular al eje de columnas, de tamaño capas × filas. */
     public final P cortePorColumna(int columna) {
         validarIndice(0, 0, columna);
-        BigComplex[][] datos = new BigComplex[capas][filas];
-        for (int k = 0; k < capas; k++)
-            for (int i = 0; i < filas; i++) datos[k][i] = get(k, i, columna);
+        BigComplex[][] datos = new BigComplex[capas()][filas()];
+        for (int k = 0; k < capas(); k++)
+            for (int i = 0; i < filas(); i++) datos[k][i] = get(k, i, columna);
         return crearPlano(datos, mathContext, tolerancia);
     }
 
@@ -194,7 +234,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     public final int tamanoEje(int eje) {
         validarEje(eje);
-        return switch (eje) { case 0 -> capas; case 1 -> filas; default -> columnas; };
+        return switch (eje) { case 0 -> capas(); case 1 -> filas(); default -> columnas(); };
     }
 
     /**
@@ -205,8 +245,8 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
      */
     public final T aplicarPorCapas(UnaryOperator<P> operacion) {
         Objects.requireNonNull(operacion, "La operación no puede ser null");
-        List<P> resultados = new ArrayList<>(capas);
-        for (int k = 0; k < capas; k++) resultados.add(Objects.requireNonNull(operacion.apply(capa(k)),
+        List<P> resultados = new ArrayList<>(capas());
+        for (int k = 0; k < capas(); k++) resultados.add(Objects.requireNonNull(operacion.apply(capa(k)),
                 "La operación no puede devolver null"));
         return ensamblarResultados(resultados);
     }
@@ -217,10 +257,10 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
      */
     public final T combinarPorCapas(Matriz3DCompleja otra, BiFunction<P, P, P> operacion) {
         mismaPolitica(otra);
-        if (capas != otra.capas()) throw new DimensionMatrizException("El número de capas debe coincidir");
+        if (capas() != otra.capas()) throw new DimensionMatrizException("El número de capas debe coincidir");
         Objects.requireNonNull(operacion, "La operación no puede ser null");
-        List<P> resultados = new ArrayList<>(capas);
-        for (int k = 0; k < capas; k++) resultados.add(Objects.requireNonNull(
+        List<P> resultados = new ArrayList<>(capas());
+        for (int k = 0; k < capas(); k++) resultados.add(Objects.requireNonNull(
                 operacion.apply(capa(k), capaDe(otra, k)), "La operación no puede devolver null"));
         return ensamblarResultados(resultados);
     }
@@ -237,20 +277,20 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         Objects.requireNonNull(nuevaCapa, "La capa no puede ser null");
         if (!mathContext.equals(nuevaCapa.mathContext()) || tolerancia.compareTo(nuevaCapa.tolerancia()) != 0)
             throw new OperacionNoDefinidaException("No se mezclan políticas de precisión distintas");
-        if (nuevaCapa.filas() != filas || nuevaCapa.columnas() != columnas)
-            throw new DimensionMatrizException("La capa debe medir " + filas + "x" + columnas);
+        if (nuevaCapa.filas() != filas() || nuevaCapa.columnas() != columnas())
+            throw new DimensionMatrizException("La capa debe medir " + filas() + "x" + columnas());
         BigComplex[][][] datos = copiaDatos();
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) datos[indice][i][j] = nuevaCapa.get(i, j);
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) datos[indice][i][j] = nuevaCapa.get(i, j);
         return crear(datos, mathContext, tolerancia);
     }
 
     /** Submatriz con los seis límites desde inclusivos y hasta exclusivos. */
     public final T submatriz(int capaDesde, int capaHasta, int filaDesde, int filaHasta,
                              int columnaDesde, int columnaHasta) {
-        if (capaDesde < 0 || capaHasta > capas || capaDesde >= capaHasta
-                || filaDesde < 0 || filaHasta > filas || filaDesde >= filaHasta
-                || columnaDesde < 0 || columnaHasta > columnas || columnaDesde >= columnaHasta) {
+        if (capaDesde < 0 || capaHasta > capas() || capaDesde >= capaHasta
+                || filaDesde < 0 || filaHasta > filas() || filaDesde >= filaHasta
+                || columnaDesde < 0 || columnaHasta > columnas() || columnaDesde >= columnaHasta) {
             throw new IndiceMatrizException("Intervalo de submatriz 3D inválido");
         }
         BigComplex[][][] datos = new BigComplex[capaHasta - capaDesde][filaHasta - filaDesde][columnaHasta - columnaDesde];
@@ -264,11 +304,11 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T extraerCapas(int... indices) {
         Objects.requireNonNull(indices, "Los índices no pueden ser null");
         if (indices.length == 0) throw new DimensionMatrizException("Debe extraerse alguna capa");
-        BigComplex[][][] datos = new BigComplex[indices.length][filas][columnas];
+        BigComplex[][][] datos = new BigComplex[indices.length][filas()][columnas()];
         for (int n = 0; n < indices.length; n++) {
             validarIndice(indices[n], 0, 0);
-            for (int i = 0; i < filas; i++)
-                for (int j = 0; j < columnas; j++) datos[n][i][j] = get(indices[n], i, j);
+            for (int i = 0; i < filas(); i++)
+                for (int j = 0; j < columnas(); j++) datos[n][i][j] = get(indices[n], i, j);
         }
         return crear(datos, mathContext, tolerancia);
     }
@@ -278,7 +318,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         validarEje(eje);
         Objects.requireNonNull(indices, "Los índices no pueden ser null");
         if (indices.length == 0) throw new DimensionMatrizException("Debe extraerse algún índice");
-        int[] forma = {capas, filas, columnas};
+        int[] forma = {capas(), filas(), columnas()};
         for (int indice : indices) if (indice < 0 || indice >= forma[eje])
             throw new IndiceMatrizException("Índice fuera del eje " + eje + ": " + indice);
         int[] salida = forma.clone();
@@ -293,20 +333,20 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     public final T insertarCapa(int posicion, MatrizCompleja nuevaCapa) {
-        if (posicion < 0 || posicion > capas) throw new IndiceMatrizException("Posición de capa inválida");
+        if (posicion < 0 || posicion > capas()) throw new IndiceMatrizException("Posición de capa inválida");
         Objects.requireNonNull(nuevaCapa, "La capa no puede ser null");
         if (!mathContext.equals(nuevaCapa.mathContext()) || tolerancia.compareTo(nuevaCapa.tolerancia()) != 0)
             throw new OperacionNoDefinidaException("No se mezclan políticas de precisión distintas");
-        if (nuevaCapa.filas() != filas || nuevaCapa.columnas() != columnas)
-            throw new DimensionMatrizException("La capa debe medir " + filas + "x" + columnas);
-        BigComplex[][][] datos = new BigComplex[capas + 1][filas][columnas];
+        if (nuevaCapa.filas() != filas() || nuevaCapa.columnas() != columnas())
+            throw new DimensionMatrizException("La capa debe medir " + filas() + "x" + columnas());
+        BigComplex[][][] datos = new BigComplex[capas() + 1][filas()][columnas()];
         for (int k = 0, origen = 0; k < datos.length; k++) {
             if (k == posicion) {
-                for (int i = 0; i < filas; i++)
-                    for (int j = 0; j < columnas; j++) datos[k][i][j] = nuevaCapa.get(i, j);
+                for (int i = 0; i < filas(); i++)
+                    for (int j = 0; j < columnas(); j++) datos[k][i][j] = nuevaCapa.get(i, j);
             } else {
-                for (int i = 0; i < filas; i++)
-                    for (int j = 0; j < columnas; j++) datos[k][i][j] = get(origen, i, j);
+                for (int i = 0; i < filas(); i++)
+                    for (int j = 0; j < columnas(); j++) datos[k][i][j] = get(origen, i, j);
                 origen++;
             }
         }
@@ -314,10 +354,10 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     public final T eliminarCapa(int indice) {
-        if (capas == 1) throw new DimensionMatrizException("No se admite una matriz 3D sin capas");
+        if (capas() == 1) throw new DimensionMatrizException("No se admite una matriz 3D sin capas");
         validarIndice(indice, 0, 0);
-        int[] indices = new int[capas - 1];
-        for (int k = 0, n = 0; k < capas; k++) if (k != indice) indices[n++] = k;
+        int[] indices = new int[capas() - 1];
+        for (int k = 0, n = 0; k < capas(); k++) if (k != indice) indices[n++] = k;
         return extraerCapas(indices);
     }
 
@@ -337,11 +377,11 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         Objects.requireNonNull(plano, "El plano no puede ser null");
         if (!mathContext.equals(plano.mathContext()) || tolerancia.compareTo(plano.tolerancia()) != 0)
             throw new OperacionNoDefinidaException("No se mezclan políticas de precisión distintas");
-        int[] forma = {capas, filas, columnas};
+        int[] forma = {capas(), filas(), columnas()};
         if (posicion < 0 || posicion > forma[eje]) throw new IndiceMatrizException("Posición fuera del eje");
         int esperadoFilas = forma[(eje + 1) % 3];
         int esperadoColumnas = forma[(eje + 2) % 3];
-        if (eje == 1) { esperadoFilas = capas; esperadoColumnas = columnas; }
+        if (eje == 1) { esperadoFilas = capas(); esperadoColumnas = columnas(); }
         if (plano.filas() != esperadoFilas || plano.columnas() != esperadoColumnas)
             throw new DimensionMatrizException("Dimensiones del plano incompatibles");
         int[] salida = forma.clone(); salida[eje]++;
@@ -363,7 +403,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T concatenar(Matriz3DCompleja otra, int eje) {
         mismaPolitica(otra);
         validarEje(eje);
-        int[] a = {capas, filas, columnas};
+        int[] a = {capas(), filas(), columnas()};
         int[] b = {otra.capas(), otra.filas(), otra.columnas()};
         for (int x = 0; x < 3; x++)
             if (x != eje && a[x] != b[x]) throw new DimensionMatrizException("Dimensiones incompatibles para concatenar");
@@ -404,26 +444,26 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
             throw new DimensionMatrizException("Las dimensiones 3D deben ser positivas");
         BigComplex valor = redondear(relleno);
         BigComplex[][][] datos = nuevosDatos(nuevasCapas, nuevasFilas, nuevasColumnas, valor);
-        for (int k = 0; k < Math.min(capas, nuevasCapas); k++)
-            for (int i = 0; i < Math.min(filas, nuevasFilas); i++)
-                for (int j = 0; j < Math.min(columnas, nuevasColumnas); j++) datos[k][i][j] = get(k, i, j);
+        for (int k = 0; k < Math.min(capas(), nuevasCapas); k++)
+            for (int i = 0; i < Math.min(filas(), nuevasFilas); i++)
+                for (int j = 0; j < Math.min(columnas(), nuevasColumnas); j++) datos[k][i][j] = get(k, i, j);
         return crear(datos, mathContext, tolerancia);
     }
 
     public final T rellenar(BigComplex valor) {
-        return crear(nuevosDatos(capas, filas, columnas, redondear(valor)), mathContext, tolerancia);
+        return crear(nuevosDatos(capas(), filas(), columnas(), redondear(valor)), mathContext, tolerancia);
     }
 
     /** Expande únicamente ejes de longitud uno. */
     public final T broadcast(int nuevasCapas, int nuevasFilas, int nuevasColumnas) {
-        int[] origen = {capas, filas, columnas};
+        int[] origen = {capas(), filas(), columnas()};
         int[] salida = {nuevasCapas, nuevasFilas, nuevasColumnas};
         for (int eje = 0; eje < 3; eje++)
             if (salida[eje] <= 0 || (origen[eje] != salida[eje] && origen[eje] != 1))
                 throw new DimensionMatrizException("Broadcast incompatible en el eje " + eje);
         BigComplex[][][] datos = new BigComplex[nuevasCapas][nuevasFilas][nuevasColumnas];
         for (int k = 0; k < nuevasCapas; k++) for (int i = 0; i < nuevasFilas; i++) for (int j = 0; j < nuevasColumnas; j++)
-            datos[k][i][j] = get(capas == 1 ? 0 : k, filas == 1 ? 0 : i, columnas == 1 ? 0 : j);
+            datos[k][i][j] = get(capas() == 1 ? 0 : k, filas() == 1 ? 0 : i, columnas() == 1 ? 0 : j);
         return crear(datos, mathContext, tolerancia);
     }
 
@@ -431,12 +471,12 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T repetir(int repeticionesCapas, int repeticionesFilas, int repeticionesColumnas) {
         if (repeticionesCapas <= 0 || repeticionesFilas <= 0 || repeticionesColumnas <= 0)
             throw new DimensionMatrizException("Las repeticiones deben ser positivas");
-        int nc = multiplicarDimension(capas, repeticionesCapas);
-        int nf = multiplicarDimension(filas, repeticionesFilas);
-        int nn = multiplicarDimension(columnas, repeticionesColumnas);
+        int nc = multiplicarDimension(capas(), repeticionesCapas);
+        int nf = multiplicarDimension(filas(), repeticionesFilas);
+        int nn = multiplicarDimension(columnas(), repeticionesColumnas);
         BigComplex[][][] datos = new BigComplex[nc][nf][nn];
         for (int k = 0; k < nc; k++) for (int i = 0; i < nf; i++) for (int j = 0; j < nn; j++)
-            datos[k][i][j] = get(k % capas, i % filas, j % columnas);
+            datos[k][i][j] = get(k % capas(), i % filas(), j % columnas());
         return crear(datos, mathContext, tolerancia);
     }
 
@@ -445,18 +485,18 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
                                   int columnasAntes, int columnasDespues, BigComplex valor) {
         int[] bordes = {capasAntes, capasDespues, filasAntes, filasDespues, columnasAntes, columnasDespues};
         if (Arrays.stream(bordes).anyMatch(x -> x < 0)) throw new DimensionMatrizException("Borde negativo");
-        BigComplex[][][] datos = nuevosDatos(sumarDimension(capas, sumarDimension(capasAntes, capasDespues)),
-                sumarDimension(filas, sumarDimension(filasAntes, filasDespues)),
-                sumarDimension(columnas, sumarDimension(columnasAntes, columnasDespues)), redondear(valor));
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        BigComplex[][][] datos = nuevosDatos(sumarDimension(capas(), sumarDimension(capasAntes, capasDespues)),
+                sumarDimension(filas(), sumarDimension(filasAntes, filasDespues)),
+                sumarDimension(columnas(), sumarDimension(columnasAntes, columnasDespues)), redondear(valor));
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             datos[k + capasAntes][i + filasAntes][j + columnasAntes] = get(k, i, j);
         return crear(datos, mathContext, tolerancia);
     }
 
     public final T map(UnaryOperator<BigComplex> funcion) {
         Objects.requireNonNull(funcion, "La función no puede ser null");
-        BigComplex[][][] datos = new BigComplex[capas][filas][columnas];
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        BigComplex[][][] datos = new BigComplex[capas()][filas()][columnas()];
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             datos[k][i][j] = redondear(funcion.apply(get(k, i, j)));
         return crear(datos, mathContext, tolerancia);
     }
@@ -464,8 +504,8 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T zip(Matriz3DCompleja otra, BinaryOperator<BigComplex> funcion) {
         mismasDimensiones(otra);
         Objects.requireNonNull(funcion, "La función no puede ser null");
-        BigComplex[][][] datos = new BigComplex[capas][filas][columnas];
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        BigComplex[][][] datos = new BigComplex[capas()][filas()][columnas()];
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             datos[k][i][j] = redondear(funcion.apply(get(k, i, j), otra.get(k, i, j)));
         return crear(datos, mathContext, tolerancia);
     }
@@ -474,7 +514,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T zipBroadcast(Matriz3DCompleja otra, BinaryOperator<BigComplex> funcion) {
         mismaPolitica(otra);
         Objects.requireNonNull(funcion, "La función no puede ser null");
-        int[] a = {capas, filas, columnas};
+        int[] a = {capas(), filas(), columnas()};
         int[] b = {otra.capas(), otra.filas(), otra.columnas()};
         int[] salida = new int[3];
         for (int eje = 0; eje < 3; eje++) {
@@ -547,7 +587,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T productoHadamard(Matriz3DCompleja otra) { return zip(otra, (a, b) -> a.multiply(b, mathContext)); }
     public final T cocienteHadamard(Matriz3DCompleja otra) {
         mismasDimensiones(otra);
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (esCero(otra.get(k, i, j))) throw new DivisionPorCeroException("Divisor Hadamard nulo");
         return zip(otra, (a, b) -> a.divide(b, mathContext));
     }
@@ -555,12 +595,12 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Multiplicación matricial independiente para cada capa. */
     public final T productoPorCapas(Matriz3DCompleja otra) {
         mismaPolitica(otra);
-        if (capas != otra.capas() || columnas != otra.filas())
+        if (capas() != otra.capas() || columnas() != otra.filas())
             throw new DimensionMatrizException("Producto por capas incompatible");
-        BigComplex[][][] datos = nuevosDatos(capas, filas, otra.columnas(), BigComplex.ZERO);
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < otra.columnas(); j++) {
+        BigComplex[][][] datos = nuevosDatos(capas(), filas(), otra.columnas(), BigComplex.ZERO);
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < otra.columnas(); j++) {
             BigComplex suma = BigComplex.ZERO;
-            for (int n = 0; n < columnas; n++)
+            for (int n = 0; n < columnas(); n++)
                 suma = suma.add(get(k, i, n).multiply(otra.get(k, n, j), mathContext), mathContext);
             datos[k][i][j] = suma.round(mathContext);
         }
@@ -575,11 +615,11 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         Objects.requireNonNull(derecha, "La matriz no puede ser null");
         if (!mathContext.equals(derecha.mathContext()) || tolerancia.compareTo(derecha.tolerancia()) != 0)
             throw new OperacionNoDefinidaException("No se mezclan políticas de precisión distintas");
-        if (columnas != derecha.filas()) throw new DimensionMatrizException("Producto por capas incompatible");
-        BigComplex[][][] datos = nuevosDatos(capas, filas, derecha.columnas(), BigComplex.ZERO);
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < derecha.columnas(); j++) {
+        if (columnas() != derecha.filas()) throw new DimensionMatrizException("Producto por capas incompatible");
+        BigComplex[][][] datos = nuevosDatos(capas(), filas(), derecha.columnas(), BigComplex.ZERO);
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < derecha.columnas(); j++) {
             BigComplex suma = BigComplex.ZERO;
-            for (int n = 0; n < columnas; n++)
+            for (int n = 0; n < columnas(); n++)
                 suma = suma.add(get(k, i, n).multiply(derecha.get(n, j), mathContext), mathContext);
             datos[k][i][j] = suma.round(mathContext);
         }
@@ -592,13 +632,13 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
      */
     public final T productoT(Matriz3DCompleja otra) {
         mismaPolitica(otra);
-        if (capas != otra.capas() || columnas != otra.filas())
+        if (capas() != otra.capas() || columnas() != otra.filas())
             throw new DimensionMatrizException("t-product incompatible");
-        BigComplex[][][] datos = nuevosDatos(capas, filas, otra.columnas(), BigComplex.ZERO);
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < otra.columnas(); j++) {
+        BigComplex[][][] datos = nuevosDatos(capas(), filas(), otra.columnas(), BigComplex.ZERO);
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < otra.columnas(); j++) {
             BigComplex suma = BigComplex.ZERO;
-            for (int p = 0; p < capas; p++) for (int n = 0; n < columnas; n++)
-                suma = suma.add(get(p, i, n).multiply(otra.get(Math.floorMod(k - p, capas), n, j), mathContext), mathContext);
+            for (int p = 0; p < capas(); p++) for (int n = 0; n < columnas(); n++)
+                suma = suma.add(get(p, i, n).multiply(otra.get(Math.floorMod(k - p, capas()), n, j), mathContext), mathContext);
             datos[k][i][j] = suma.round(mathContext);
         }
         return crear(datos, mathContext, tolerancia);
@@ -609,16 +649,16 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T transformadaInversaFourierCapas() { return transformarFourierCapas(true); }
 
     private T transformarFourierCapas(boolean inversa) {
-        BigComplex[][][] datos = nuevosDatos(capas, filas, columnas, BigComplex.ZERO);
+        BigComplex[][][] datos = nuevosDatos(capas(), filas(), columnas(), BigComplex.ZERO);
         BigDecimal signo = inversa ? BigDecimal.ONE : BigDecimal.ONE.negate();
         BigDecimal dosPi = BigDecimalMath.pi(mathContext).multiply(BigDecimal.TWO, mathContext);
-        BigDecimal escala = inversa ? BigDecimal.ONE.divide(BigDecimal.valueOf(capas), mathContext) : BigDecimal.ONE;
-        for (int frecuencia = 0; frecuencia < capas; frecuencia++) for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) {
+        BigDecimal escala = inversa ? BigDecimal.ONE.divide(BigDecimal.valueOf(capas()), mathContext) : BigDecimal.ONE;
+        for (int frecuencia = 0; frecuencia < capas(); frecuencia++) for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) {
                 BigComplex suma = BigComplex.ZERO;
-                for (int k = 0; k < capas; k++) {
+                for (int k = 0; k < capas(); k++) {
                     BigDecimal angulo = dosPi.multiply(BigDecimal.valueOf((long) frecuencia * k), mathContext)
-                            .divide(BigDecimal.valueOf(capas), mathContext).multiply(signo, mathContext);
+                            .divide(BigDecimal.valueOf(capas()), mathContext).multiply(signo, mathContext);
                     BigComplex raiz = BigComplex.valueOfPolar(BigDecimal.ONE, angulo, mathContext);
                     suma = suma.add(get(k, i, j).multiply(raiz, mathContext), mathContext);
                 }
@@ -629,10 +669,10 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     /** Transpuesta conjugada en el álgebra t-product. */
     public final T adjuntaT() {
-        BigComplex[][][] datos = new BigComplex[capas][columnas][filas];
-        for (int k = 0; k < capas; k++) {
-            int destino = k == 0 ? 0 : capas - k;
-            for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        BigComplex[][][] datos = new BigComplex[capas()][columnas()][filas()];
+        for (int k = 0; k < capas(); k++) {
+            int destino = k == 0 ? 0 : capas() - k;
+            for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
                 datos[destino][j][i] = get(k, i, j).conjugate();
         }
         return crear(datos, mathContext, tolerancia);
@@ -640,15 +680,15 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     /** Inversa respecto del t-product, calculada por capas en Fourier. */
     public final T inversaT() {
-        if (filas != columnas) throw new MatrizNoCuadradaException("La inversa T exige capas matriciales cuadradas");
+        if (filas() != columnas()) throw new MatrizNoCuadradaException("La inversa T exige capas matriciales cuadradas");
         return transformadaFourierCapas().aplicarPorCapas(m -> m.inversa()).transformadaInversaFourierCapas();
     }
 
     /** t-SVD reducida obtenida mediante SVD matricial en el dominio de Fourier. */
     public final ResultadoTSVD<T> descomposicionTSVD() {
         T fourier = transformadaFourierCapas();
-        List<P> us = new ArrayList<>(capas), sigmas = new ArrayList<>(capas), vs = new ArrayList<>(capas);
-        for (int k = 0; k < capas; k++) {
+        List<P> us = new ArrayList<>(capas()), sigmas = new ArrayList<>(capas()), vs = new ArrayList<>(capas());
+        for (int k = 0; k < capas(); k++) {
             ResultadoSVD<P> svd = fourier.capa(k).descomposicionSVD();
             us.add(svd.u()); sigmas.add(svd.sigma()); vs.add(svd.v());
         }
@@ -677,8 +717,8 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         T u = crear(copiarDatos(resultado.u()), mathContext, tolerancia);
         T sigma = crear(copiarDatos(resultado.sigma()), mathContext, tolerancia);
         T v = crear(copiarDatos(resultado.v()), mathContext, tolerancia);
-        if (!u.adjuntaT().productoT(u).aproximadamenteIgual(identidadTInterna(capas, u.columnas()), tol)) return false;
-        if (!v.adjuntaT().productoT(v).aproximadamenteIgual(identidadTInterna(capas, v.columnas()), tol)) return false;
+        if (!u.adjuntaT().productoT(u).aproximadamenteIgual(identidadTInterna(capas(), u.columnas()), tol)) return false;
+        if (!v.adjuntaT().productoT(v).aproximadamenteIgual(identidadTInterna(capas(), v.columnas()), tol)) return false;
         for (int k = 0; k < sigma.capas(); k++) {
             for (int i = 0; i < sigma.filas(); i++) {
                 for (int j = 0; j < sigma.columnas(); j++) {
@@ -695,10 +735,10 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     public final T potenciaT(BigInteger exponente) {
         Objects.requireNonNull(exponente, "El exponente no puede ser null");
-        if (filas != columnas) throw new MatrizNoCuadradaException("La potencia T exige capas matriciales cuadradas");
+        if (filas() != columnas()) throw new MatrizNoCuadradaException("La potencia T exige capas matriciales cuadradas");
         T base = exponente.signum() < 0 ? inversaT() : crear(copiaDatos(), mathContext, tolerancia);
         BigInteger n = exponente.abs();
-        T resultado = identidadTInterna(capas, filas);
+        T resultado = identidadTInterna(capas(), filas());
         while (n.signum() > 0) {
             if (n.testBit(0)) resultado = resultado.productoT(base);
             n = n.shiftRight(1);
@@ -708,7 +748,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     public final boolean esIdentidadT() {
-        return filas == columnas && aproximadamenteIgual(identidadTInterna(capas, filas), tolerancia);
+        return filas() == columnas() && aproximadamenteIgual(identidadTInterna(capas(), filas()), tolerancia);
     }
 
     private T identidadTInterna(int numeroCapas, int orden) {
@@ -719,8 +759,8 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     /** Transpone filas y columnas dentro de cada capa. */
     public final T traspuestaPorCapas() {
-        BigComplex[][][] datos = new BigComplex[capas][columnas][filas];
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        BigComplex[][][] datos = new BigComplex[capas()][columnas()][filas()];
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             datos[k][j][i] = get(k, i, j);
         return crear(datos, mathContext, tolerancia);
     }
@@ -736,7 +776,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T permutarEjes(int eje0, int eje1, int eje2) {
         int[] permutacion = {eje0, eje1, eje2};
         validarPermutacion(permutacion);
-        int[] entrada = {capas, filas, columnas};
+        int[] entrada = {capas(), filas(), columnas()};
         int[] salida = {entrada[eje0], entrada[eje1], entrada[eje2]};
         BigComplex[][][] datos = new BigComplex[salida[0]][salida[1]][salida[2]];
         for (int a = 0; a < salida[0]; a++) for (int b = 0; b < salida[1]; b++) for (int c = 0; c < salida[2]; c++) {
@@ -766,9 +806,9 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Invierte el orden de elementos en un eje. */
     public final T voltear(int eje) {
         validarEje(eje);
-        int[] forma = {capas, filas, columnas};
-        BigComplex[][][] datos = new BigComplex[capas][filas][columnas];
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) {
+        int[] forma = {capas(), filas(), columnas()};
+        BigComplex[][][] datos = new BigComplex[capas()][filas()][columnas()];
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) {
             int[] p = {k, i, j}; p[eje] = forma[eje] - 1 - p[eje];
             datos[k][i][j] = get(p[0], p[1], p[2]);
         }
@@ -785,10 +825,10 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Desplazamiento circular sobre un eje; admite desplazamientos negativos. */
     public final T desplazarCiclicamente(int desplazamiento, int eje) {
         validarEje(eje);
-        int[] forma = {capas, filas, columnas};
+        int[] forma = {capas(), filas(), columnas()};
         int d = Math.floorMod(desplazamiento, forma[eje]);
-        BigComplex[][][] datos = new BigComplex[capas][filas][columnas];
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) {
+        BigComplex[][][] datos = new BigComplex[capas()][filas()][columnas()];
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) {
             int[] salida = {k, i, j};
             int[] origen = salida.clone(); origen[eje] = Math.floorMod(salida[eje] - d, forma[eje]);
             datos[k][i][j] = get(origen[0], origen[1], origen[2]);
@@ -813,7 +853,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     protected final T rotar90UnaVez(int ejeA, int ejeB) {
-        int[] origenForma = {capas, filas, columnas};
+        int[] origenForma = {capas(), filas(), columnas()};
         int[] salidaForma = origenForma.clone();
         salidaForma[ejeA] = origenForma[ejeB];
         salidaForma[ejeB] = origenForma[ejeA];
@@ -830,7 +870,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     public final BigComplex sumaElementos() {
         BigComplex suma = BigComplex.ZERO;
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             suma = suma.add(get(k, i, j), mathContext);
         return suma.round(mathContext);
     }
@@ -849,7 +889,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final P reducirEje(int eje, BinaryOperator<BigComplex> reduccion) {
         validarEje(eje);
         Objects.requireNonNull(reduccion, "La reducción no puede ser null");
-        int[][] formas = {{filas, columnas}, {capas, columnas}, {capas, filas}};
+        int[][] formas = {{filas(), columnas()}, {capas(), columnas()}, {capas(), filas()}};
         BigComplex[][] datos = new BigComplex[formas[eje][0]][formas[eje][1]];
         for (int i = 0; i < datos.length; i++) for (int j = 0; j < datos[i].length; j++) {
             BigComplex[] fibra = fibra(eje, i, j);
@@ -883,7 +923,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Producto interno hermítico de cada par de fibras sobre un eje. */
     public final P productoInternoEje(Matriz3DCompleja otra, int eje) {
         mismasDimensiones(otra); validarEje(eje);
-        int[][] formas = {{filas, columnas}, {capas, columnas}, {capas, filas}};
+        int[][] formas = {{filas(), columnas()}, {capas(), columnas()}, {capas(), filas()}};
         BigComplex[][] datos = new BigComplex[formas[eje][0]][formas[eje][1]];
         for (int i = 0; i < datos.length; i++) for (int j = 0; j < datos[i].length; j++) {
             BigComplex[] a = fibra(eje, i, j), b = fibraDe(otra, eje, i, j);
@@ -900,16 +940,16 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     public final P sumaPorCapas() {
-        BigComplex[][] datos = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) {
+        BigComplex[][] datos = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) {
             BigComplex suma = BigComplex.ZERO;
-            for (int k = 0; k < capas; k++) suma = suma.add(get(k, i, j), mathContext);
+            for (int k = 0; k < capas(); k++) suma = suma.add(get(k, i, j), mathContext);
             datos[i][j] = suma.round(mathContext);
         }
         return crearPlano(datos, mathContext, tolerancia);
     }
 
-    public final P promedioPorCapas() { return sumaPorCapas().dividirPorEscalar(BigDecimal.valueOf(capas)); }
+    public final P promedioPorCapas() { return sumaPorCapas().dividirPorEscalar(BigDecimal.valueOf(capas())); }
 
     /** Varianza poblacional compleja definida como la media de |x-media|². */
     public final BigDecimal varianza() {
@@ -926,7 +966,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     public final P varianzaEje(int eje) {
         validarEje(eje);
-        int[][] formas = {{filas, columnas}, {capas, columnas}, {capas, filas}};
+        int[][] formas = {{filas(), columnas()}, {capas(), columnas()}, {capas(), filas()}};
         BigComplex[][] datos = new BigComplex[formas[eje][0]][formas[eje][1]];
         for (int i = 0; i < datos.length; i++) for (int j = 0; j < datos[i].length; j++) {
             BigComplex[] valores = fibra(eje, i, j);
@@ -957,7 +997,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     private int[] indiceExtremoModulo(boolean mayor) {
         int[] mejor = {0, 0, 0};
         BigDecimal extremo = get(0, 0, 0).abs(mathContext);
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) {
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) {
             BigDecimal actual = get(k, i, j).abs(mathContext);
             if (mayor ? actual.compareTo(extremo) > 0 : actual.compareTo(extremo) < 0) {
                 extremo = actual; mejor = new int[]{k, i, j};
@@ -969,7 +1009,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final BigComplex productoInternoFrobenius(Matriz3DCompleja otra) {
         mismasDimensiones(otra);
         BigComplex suma = BigComplex.ZERO;
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             suma = suma.add(get(k, i, j).conjugate().multiply(otra.get(k, i, j), mathContext), mathContext);
         return suma.round(mathContext);
     }
@@ -984,7 +1024,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     public final BigDecimal normaMaximo() {
         BigDecimal maximo = BigDecimal.ZERO;
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             maximo = maximo.max(get(k, i, j).abs(mathContext));
         return maximo;
     }
@@ -992,11 +1032,11 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Matricización modo-n; las columnas restantes usan orden lexicográfico. */
     public final P desplegar(int eje) {
         validarEje(eje);
-        int[] forma = {capas, filas, columnas};
+        int[] forma = {capas(), filas(), columnas()};
         BigComplex[][] datos = new BigComplex[forma[eje]][numeroElementos() / forma[eje]];
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) {
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) {
             int fila = eje == 0 ? k : eje == 1 ? i : j;
-            int columna = eje == 0 ? i * columnas + j : eje == 1 ? k * columnas + j : k * filas + i;
+            int columna = eje == 0 ? i * columnas() + j : eje == 1 ? k * columnas() + j : k * filas() + i;
             datos[fila][columna] = get(k, i, j);
         }
         return crearPlano(datos, mathContext, tolerancia);
@@ -1009,7 +1049,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         if (!mathContext.equals(matriz.mathContext()) || tolerancia.compareTo(matriz.tolerancia()) != 0)
             throw new OperacionNoDefinidaException("No se mezclan políticas de precisión distintas");
         if (matriz.columnas() != tamanoEje(eje)) throw new DimensionMatrizException("Producto modo-n incompatible");
-        int[] salida = {capas, filas, columnas}; salida[eje] = matriz.filas();
+        int[] salida = {capas(), filas(), columnas()}; salida[eje] = matriz.filas();
         BigComplex[][][] datos = nuevosDatos(salida[0], salida[1], salida[2], BigComplex.ZERO);
         for (int k = 0; k < salida[0]; k++) for (int i = 0; i < salida[1]; i++) for (int j = 0; j < salida[2]; j++) {
             int[] p = {k, i, j};
@@ -1033,7 +1073,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         validarEje(eje);
         Objects.requireNonNull(vector, "El vector no puede ser null");
         if (vector.length != tamanoEje(eje)) throw new DimensionMatrizException("Vector incompatible con el eje");
-        int[][] formas = {{filas, columnas}, {capas, columnas}, {capas, filas}};
+        int[][] formas = {{filas(), columnas()}, {capas(), columnas()}, {capas(), filas()}};
         BigComplex[][] datos = new BigComplex[formas[eje][0]][formas[eje][1]];
         for (int i = 0; i < datos.length; i++) for (int j = 0; j < datos[i].length; j++) {
             BigComplex[] valores = fibra(eje, i, j);
@@ -1047,9 +1087,9 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     /** Forma multilineal X ×0 a ×1 b ×2 c. */
     public final BigComplex formaMultilineal(BigComplex[] modo0, BigComplex[] modo1, BigComplex[] modo2) {
-        validarLongitudVector(modo0, capas); validarLongitudVector(modo1, filas); validarLongitudVector(modo2, columnas);
+        validarLongitudVector(modo0, capas()); validarLongitudVector(modo1, filas()); validarLongitudVector(modo2, columnas());
         BigComplex suma = BigComplex.ZERO;
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             suma = suma.add(get(k, i, j).multiply(modo0[k], mathContext)
                     .multiply(modo1[i], mathContext).multiply(modo2[j], mathContext), mathContext);
         return suma.round(mathContext);
@@ -1063,8 +1103,8 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** HOSVD completa mediante las SVD de los tres desplegados modo-n. */
     public final ResultadoHOSVD<T, P> descomposicionHOSVD() {
         int elementos = numeroElementos();
-        return descomposicionHOSVDTruncada(Math.min(capas, elementos / capas),
-                Math.min(filas, elementos / filas), Math.min(columnas, elementos / columnas));
+        return descomposicionHOSVDTruncada(Math.min(capas(), elementos / capas()),
+                Math.min(filas(), elementos / filas()), Math.min(columnas(), elementos / columnas()));
     }
 
     /** Descomposición Tucker truncada a los rangos multilineales solicitados. */
@@ -1169,17 +1209,17 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     public final BigComplex[] diagonalPrincipal() {
-        if (capas != filas || filas != columnas) throw new DimensionMatrizException("La diagonal principal exige tensor cúbico");
-        BigComplex[] diagonal = new BigComplex[capas];
-        for (int n = 0; n < capas; n++) diagonal[n] = get(n, n, n);
+        if (capas() != filas() || filas() != columnas()) throw new DimensionMatrizException("La diagonal principal exige tensor cúbico");
+        BigComplex[] diagonal = new BigComplex[capas()];
+        for (int n = 0; n < capas(); n++) diagonal[n] = get(n, n, n);
         return diagonal;
     }
 
     public final T productoKronecker(Matriz3DCompleja otra) {
         mismaPolitica(otra);
-        int nc = multiplicarDimension(capas, otra.capas());
-        int nf = multiplicarDimension(filas, otra.filas());
-        int nn = multiplicarDimension(columnas, otra.columnas());
+        int nc = multiplicarDimension(capas(), otra.capas());
+        int nf = multiplicarDimension(filas(), otra.filas());
+        int nn = multiplicarDimension(columnas(), otra.columnas());
         BigComplex[][][] datos = new BigComplex[nc][nf][nn];
         for (int k = 0; k < nc; k++) for (int i = 0; i < nf; i++) for (int j = 0; j < nn; j++)
             datos[k][i][j] = get(k / otra.capas(), i / otra.filas(), j / otra.columnas())
@@ -1191,8 +1231,8 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T productoVectorial(Matriz3DCompleja otra, int eje) {
         mismasDimensiones(otra); validarEje(eje);
         if (tamanoEje(eje) != 3) throw new DimensionMatrizException("El producto vectorial exige longitud tres");
-        BigComplex[][][] datos = nuevosDatos(capas, filas, columnas, BigComplex.ZERO);
-        int[][] formas = {{filas, columnas}, {capas, columnas}, {capas, filas}};
+        BigComplex[][][] datos = nuevosDatos(capas(), filas(), columnas(), BigComplex.ZERO);
+        int[][] formas = {{filas(), columnas()}, {capas(), columnas()}, {capas(), filas()}};
         for (int a = 0; a < formas[eje][0]; a++) for (int b = 0; b < formas[eje][1]; b++) {
             BigComplex[] x = fibra(eje, a, b);
             BigComplex[] y = fibraDe(otra, eje, a, b);
@@ -1209,7 +1249,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final P contraerDoble(Matriz3DCompleja otra, int ejeA1, int ejeA2, int ejeB1, int ejeB2) {
         mismaPolitica(otra);
         validarDosEjes(ejeA1, ejeA2); validarDosEjes(ejeB1, ejeB2);
-        int[] a = {capas, filas, columnas}; int[] b = {otra.capas(), otra.filas(), otra.columnas()};
+        int[] a = {capas(), filas(), columnas()}; int[] b = {otra.capas(), otra.filas(), otra.columnas()};
         if (a[ejeA1] != b[ejeB1] || a[ejeA2] != b[ejeB2])
             throw new DimensionMatrizException("Ejes incompatibles para la doble contracción");
         int libreA = 3 - ejeA1 - ejeA2; int libreB = 3 - ejeB1 - ejeB2;
@@ -1229,9 +1269,9 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Producto exterior sin contracciones; la salida tiene orden seis. */
     public final BigComplex[][][][][][] productoExterior(Matriz3DCompleja otra) {
         mismaPolitica(otra);
-        BigComplex[][][][][][] datos = new BigComplex[capas][filas][columnas]
+        BigComplex[][][][][][] datos = new BigComplex[capas()][filas()][columnas()]
                 [otra.capas()][otra.filas()][otra.columnas()];
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             for (int p = 0; p < otra.capas(); p++) for (int q = 0; q < otra.filas(); q++) for (int r = 0; r < otra.columnas(); r++)
                 datos[k][i][j][p][q][r] = get(k, i, j).multiply(otra.get(p, q, r), mathContext).round(mathContext);
         return datos;
@@ -1241,19 +1281,19 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final T convolucion(Matriz3DCompleja nucleo, ModoConvolucion modo) {
         mismaPolitica(nucleo);
         Objects.requireNonNull(modo, "El modo no puede ser null");
-        if (modo == ModoConvolucion.VALIDA && (capas < nucleo.capas() || filas < nucleo.filas()
-                || columnas < nucleo.columnas()))
+        if (modo == ModoConvolucion.VALIDA && (capas() < nucleo.capas() || filas() < nucleo.filas()
+                || columnas() < nucleo.columnas()))
             throw new DimensionMatrizException("La convolución válida exige que el tensor contenga al núcleo");
-        int fc = sumarDimension(capas, nucleo.capas()) - 1;
-        int ff = sumarDimension(filas, nucleo.filas()) - 1;
-        int fn = sumarDimension(columnas, nucleo.columnas()) - 1;
+        int fc = sumarDimension(capas(), nucleo.capas()) - 1;
+        int ff = sumarDimension(filas(), nucleo.filas()) - 1;
+        int fn = sumarDimension(columnas(), nucleo.columnas()) - 1;
         BigComplex[][][] completa = nuevosDatos(fc, ff, fn, BigComplex.ZERO);
         for (int ok = 0; ok < fc; ok++) for (int oi = 0; oi < ff; oi++) for (int oj = 0; oj < fn; oj++) {
             BigComplex suma = BigComplex.ZERO;
             for (int kk = 0; kk < nucleo.capas(); kk++) for (int ki = 0; ki < nucleo.filas(); ki++)
                 for (int kj = 0; kj < nucleo.columnas(); kj++) {
                     int ak = ok - kk, ai = oi - ki, aj = oj - kj;
-                    if (ak >= 0 && ak < capas && ai >= 0 && ai < filas && aj >= 0 && aj < columnas)
+                    if (ak >= 0 && ak < capas() && ai >= 0 && ai < filas() && aj >= 0 && aj < columnas())
                         suma = suma.add(get(ak, ai, aj).multiply(nucleo.get(kk, ki, kj), mathContext), mathContext);
                 }
             completa[ok][oi][oj] = suma.round(mathContext);
@@ -1264,10 +1304,10 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
             int ck = (nucleo.capas() - 1) / 2;
             int ci = (nucleo.filas() - 1) / 2;
             int cj = (nucleo.columnas() - 1) / 2;
-            return total.submatriz(ck, ck + capas, ci, ci + filas, cj, cj + columnas);
+            return total.submatriz(ck, ck + capas(), ci, ci + filas(), cj, cj + columnas());
         }
-        return total.submatriz(nucleo.capas() - 1, capas,
-                nucleo.filas() - 1, filas, nucleo.columnas() - 1, columnas);
+        return total.submatriz(nucleo.capas() - 1, capas(),
+                nucleo.filas() - 1, filas(), nucleo.columnas() - 1, columnas());
     }
 
     /** Correlación cruzada 3D, conjugando el segundo operando complejo. */
@@ -1282,10 +1322,10 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         return convolucion(crear(reflejado, mathContext, tolerancia), modo);
     }
 
-    public final boolean esCubica() { return capas == filas && filas == columnas; }
+    public final boolean esCubica() { return capas() == filas() && filas() == columnas(); }
 
     public final boolean esDiagonal() {
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!(k == i && i == j) && !esCero(get(k, i, j))) return false;
         return true;
     }
@@ -1328,9 +1368,9 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     /** Aplana en orden capa-fila-columna. */
     public final BigComplex[] flatten() {
         BigComplex[] salida = new BigComplex[numeroElementos()];
-        for (int k = 0, n = 0; k < capas; k++)
-            for (int i = 0; i < filas; i++)
-                for (int j = 0; j < columnas; j++) salida[n++] = get(k, i, j);
+        for (int k = 0, n = 0; k < capas(); k++)
+            for (int i = 0; i < filas(); i++)
+                for (int j = 0; j < columnas(); j++) salida[n++] = get(k, i, j);
         return salida;
     }
 
@@ -1354,16 +1394,16 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     }
 
     public final boolean igualExacta(Matriz3DCompleja otra) {
-        if (otra == null || capas != otra.capas() || filas != otra.filas() || columnas != otra.columnas()) return false;
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        if (otra == null || capas() != otra.capas() || filas() != otra.filas() || columnas() != otra.columnas()) return false;
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!get(k, i, j).equals(otra.get(k, i, j))) return false;
         return true;
     }
 
     public final boolean aproximadamenteIgual(Matriz3DCompleja otra, BigDecimal tol) {
         Complejos.validarTolerancia(tol);
-        if (otra == null || capas != otra.capas() || filas != otra.filas() || columnas != otra.columnas()) return false;
-        for (int k = 0; k < capas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        if (otra == null || capas() != otra.capas() || filas() != otra.filas() || columnas() != otra.columnas()) return false;
+        for (int k = 0; k < capas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!Complejos.aproximadamenteIguales(get(k, i, j), otra.get(k, i, j), tol, mathContext)) return false;
         return true;
     }
@@ -1371,12 +1411,12 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     public final String formato(int escala) {
         if (escala < 0) throw new IllegalArgumentException("La escala no puede ser negativa");
         StringBuilder salida = new StringBuilder();
-        for (int k = 0; k < capas; k++) {
+        for (int k = 0; k < capas(); k++) {
             if (k > 0) salida.append(System.lineSeparator());
             salida.append("capa ").append(k).append(':').append(System.lineSeparator());
-            for (int i = 0; i < filas; i++) {
+            for (int i = 0; i < filas(); i++) {
                 salida.append('[');
-                for (int j = 0; j < columnas; j++) {
+                for (int j = 0; j < columnas(); j++) {
                     if (j > 0) salida.append(", ");
                     BigComplex z = get(k, i, j);
                     salida.append(z.re.setScale(escala, java.math.RoundingMode.HALF_UP).stripTrailingZeros());
@@ -1407,7 +1447,7 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
     @Override public final int hashCode() {
         int resultado = 1;
         for (BigComplex valor : flatten()) resultado = 31 * resultado + valor.hashCode();
-        return 31 * (31 * (31 * resultado + capas) + filas) + columnas;
+        return 31 * (31 * (31 * resultado + capas()) + filas()) + columnas();
     }
 
     @Override public final String toString() { return formato(Math.min(8, mathContext.getPrecision())); }
@@ -1474,8 +1514,8 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
         P primera = resultados.getFirst();
         int nuevasFilas = primera.filas();
         int nuevasColumnas = primera.columnas();
-        BigComplex[][][] datos = new BigComplex[capas][nuevasFilas][nuevasColumnas];
-        for (int k = 0; k < capas; k++) {
+        BigComplex[][][] datos = new BigComplex[capas()][nuevasFilas][nuevasColumnas];
+        for (int k = 0; k < capas(); k++) {
             P resultado = resultados.get(k);
             if (!mathContext.equals(resultado.mathContext()) || tolerancia.compareTo(resultado.tolerancia()) != 0)
                 throw new OperacionNoDefinidaException("Las capas resultantes cambiaron la política de precisión");
@@ -1489,9 +1529,9 @@ public abstract class AbstractMatriz3D<T extends AbstractMatriz3D<T, P>, P exten
 
     private T intervaloEje(int eje, int desde, int hasta) {
         return switch (eje) {
-            case 0 -> submatriz(desde, hasta, 0, filas, 0, columnas);
-            case 1 -> submatriz(0, capas, desde, hasta, 0, columnas);
-            default -> submatriz(0, capas, 0, filas, desde, hasta);
+            case 0 -> submatriz(desde, hasta, 0, filas(), 0, columnas());
+            case 1 -> submatriz(0, capas(), desde, hasta, 0, columnas());
+            default -> submatriz(0, capas(), 0, filas(), desde, hasta);
         };
     }
 

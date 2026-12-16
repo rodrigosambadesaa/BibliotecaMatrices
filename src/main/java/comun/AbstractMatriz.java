@@ -48,13 +48,20 @@ import static comun.Complejos.ZERO;
  * @param <M> tipo concreto del resultado
  */
 public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements MatrizCompleja {
-    private final int filas;
-    private final int columnas;
+    private static final BigInteger MAX_INT = BigInteger.valueOf(Integer.MAX_VALUE);
+    private final BigInteger filas;
+    private final BigInteger columnas;
     private final MathContext mathContext;
     private final BigDecimal tolerancia;
 
     protected AbstractMatriz(int filas, int columnas, MathContext mathContext, BigDecimal tolerancia) {
-        if (filas <= 0 || columnas <= 0) {
+        this(BigInteger.valueOf(filas), BigInteger.valueOf(columnas), mathContext, tolerancia);
+    }
+
+    protected AbstractMatriz(BigInteger filas, BigInteger columnas, MathContext mathContext, BigDecimal tolerancia) {
+        Objects.requireNonNull(filas, "El número de filas no puede ser null");
+        Objects.requireNonNull(columnas, "El número de columnas no puede ser null");
+        if (filas.signum() <= 0 || columnas.signum() <= 0) {
             throw new DimensionMatrizException("Las dimensiones deben ser positivas: " + filas + "x" + columnas);
         }
         this.filas = filas;
@@ -69,21 +76,50 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     protected abstract M crear(BigComplex[][] datos, MathContext contexto, BigDecimal tol);
 
-    @Override public final int filas() { return filas; }
-    @Override public final int columnas() { return columnas; }
-    public final int getFilas() { return filas; }
-    public final int getColumnas() { return columnas; }
+    protected static int exactIntDimension(BigInteger valor, String nombre) {
+        Objects.requireNonNull(valor, "La dimensión " + nombre + " no puede ser null");
+        if (valor.signum() <= 0 || valor.compareTo(MAX_INT) > 0) {
+            throw new DimensionMatrizException("La dimensión " + nombre + "=" + valor
+                    + " excede el rango denso [1, Integer.MAX_VALUE]; use dispersa.Matriz para dimensiones arbitrarias");
+        }
+        return valor.intValueExact();
+    }
+
+    protected static int exactIntIndice(BigInteger indice, BigInteger limite, String nombre) {
+        Objects.requireNonNull(indice, "El índice " + nombre + " no puede ser null");
+        if (indice.signum() < 0 || indice.compareTo(limite) >= 0) {
+            throw new IndiceMatrizException("Índice " + nombre + "=" + indice + " fuera de [0, " + limite + ")");
+        }
+        if (indice.compareTo(MAX_INT) > 0) {
+            throw new DimensionMatrizException("Índice " + nombre + "=" + indice + " excede Integer.MAX_VALUE");
+        }
+        return indice.intValueExact();
+    }
+
+    @Override public final int filas() { return exactIntDimension(filas, "filas"); }
+    @Override public final int columnas() { return exactIntDimension(columnas, "columnas"); }
+    @Override public final BigInteger filasBig() { return filas; }
+    @Override public final BigInteger columnasBig() { return columnas; }
+    public final int getFilas() { return filas(); }
+    public final int getColumnas() { return columnas(); }
+    public final BigInteger getFilasBig() { return filas; }
+    public final BigInteger getColumnasBig() { return columnas; }
+    @Override public final BigInteger numeroElementosBig() { return filas.multiply(columnas); }
     @Override public final MathContext mathContext() { return mathContext; }
     @Override public final BigDecimal tolerancia() { return tolerancia; }
-    public final boolean esCuadrada() { return filas == columnas; }
-    public final boolean esRectangular() { return filas != columnas; }
-    public final boolean esMatrizFila() { return filas == 1; }
-    public final boolean esMatrizColumna() { return columnas == 1; }
+    public final boolean esCuadrada() { return filas.equals(columnas); }
+    public final boolean esRectangular() { return !filas.equals(columnas); }
+    public final boolean esMatrizFila() { return filas.equals(BigInteger.ONE); }
+    public final boolean esMatrizColumna() { return columnas.equals(BigInteger.ONE); }
     public final BigComplex obtener(int fila, int columna) { return get(fila, columna); }
+    @Override public final BigComplex get(BigInteger fila, BigInteger columna) {
+        return get(exactIntIndice(fila, filas, "fila"), exactIntIndice(columna, columnas, "columna"));
+    }
+    public final BigComplex obtener(BigInteger fila, BigInteger columna) { return get(fila, columna); }
 
     protected final void validarIndice(int fila, int columna) {
-        if (fila < 0 || fila >= filas || columna < 0 || columna >= columnas) {
-            throw new IndiceMatrizException("Índice (" + fila + "," + columna + ") fuera de " + filas + "x" + columnas);
+        if (fila < 0 || fila >= filas() || columna < 0 || columna >= columnas()) {
+            throw new IndiceMatrizException("Índice (" + fila + "," + columna + ") fuera de " + filas() + "x" + columnas());
         }
     }
 
@@ -104,22 +140,22 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     protected final void mismasDimensiones(MatrizCompleja otra) {
         mismaPolitica(otra);
-        if (filas != otra.filas() || columnas != otra.columnas()) {
-            throw new DimensionMatrizException("Dimensiones incompatibles: " + filas + "x" + columnas
+        if (filas() != otra.filas() || columnas() != otra.columnas()) {
+            throw new DimensionMatrizException("Dimensiones incompatibles: " + filas() + "x" + columnas()
                     + " y " + otra.filas() + "x" + otra.columnas());
         }
     }
 
     protected final void exigirCuadrada() {
         if (!esCuadrada()) {
-            throw new MatrizNoCuadradaException("La operación requiere matriz cuadrada, no " + filas + "x" + columnas);
+            throw new MatrizNoCuadradaException("La operación requiere matriz cuadrada, no " + filas() + "x" + columnas());
         }
     }
 
     protected final BigComplex[][] copiaDatos() {
-        BigComplex[][] copia = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++) {
-            for (int j = 0; j < columnas; j++) {
+        BigComplex[][] copia = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++) {
+            for (int j = 0; j < columnas(); j++) {
                 copia[i][j] = get(i, j);
             }
         }
@@ -129,9 +165,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final BigComplex[][] getMatriz() { return copiaDatos(); }
 
     public final ArrayList<ArrayList<BigComplex>> comoListaProfunda() {
-        ArrayList<ArrayList<BigComplex>> salida = new ArrayList<>(filas);
-        for (int i = 0; i < filas; i++) {
-            ArrayList<BigComplex> fila = new ArrayList<>(columnas);
+        ArrayList<ArrayList<BigComplex>> salida = new ArrayList<>(filas());
+        for (int i = 0; i < filas(); i++) {
+            ArrayList<BigComplex> fila = new ArrayList<>(columnas());
             Collections.addAll(fila, obtenerFila(i));
             salida.add(fila);
         }
@@ -146,17 +182,21 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return new lista.Matriz(this, mathContext, tolerancia);
     }
 
+    public final dispersa.Matriz comoMatrizDispersa() {
+        return new dispersa.Matriz(this, mathContext, tolerancia);
+    }
+
     public final BigComplex[] obtenerFila(int i) {
         validarIndice(i, 0);
-        BigComplex[] salida = new BigComplex[columnas];
-        for (int j = 0; j < columnas; j++) salida[j] = get(i, j);
+        BigComplex[] salida = new BigComplex[columnas()];
+        for (int j = 0; j < columnas(); j++) salida[j] = get(i, j);
         return salida;
     }
 
     public final BigComplex[] obtenerColumna(int j) {
         validarIndice(0, j);
-        BigComplex[] salida = new BigComplex[filas];
-        for (int i = 0; i < filas; i++) salida[i] = get(i, j);
+        BigComplex[] salida = new BigComplex[filas()];
+        for (int i = 0; i < filas(); i++) salida[i] = get(i, j);
         return salida;
     }
 
@@ -167,27 +207,31 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return crear(d, mathContext, tolerancia);
     }
 
+    public final M conElemento(BigInteger fila, BigInteger columna, BigComplex valor) {
+        return conElemento(exactIntIndice(fila, filas, "fila"), exactIntIndice(columna, columnas, "columna"), valor);
+    }
+
     public final M conFila(int fila, BigComplex[] valores) {
         validarIndice(fila, 0);
         Objects.requireNonNull(valores, "La fila no puede ser null");
-        if (valores.length != columnas) throw new DimensionMatrizException("Longitud de fila incorrecta");
+        if (valores.length != columnas()) throw new DimensionMatrizException("Longitud de fila incorrecta");
         BigComplex[][] d = copiaDatos();
-        for (int j = 0; j < columnas; j++) d[fila][j] = r(Objects.requireNonNull(valores[j]));
+        for (int j = 0; j < columnas(); j++) d[fila][j] = r(Objects.requireNonNull(valores[j]));
         return crear(d, mathContext, tolerancia);
     }
 
     public final M conColumna(int columna, BigComplex[] valores) {
         validarIndice(0, columna);
         Objects.requireNonNull(valores, "La columna no puede ser null");
-        if (valores.length != filas) throw new DimensionMatrizException("Longitud de columna incorrecta");
+        if (valores.length != filas()) throw new DimensionMatrizException("Longitud de columna incorrecta");
         BigComplex[][] d = copiaDatos();
-        for (int i = 0; i < filas; i++) d[i][columna] = r(Objects.requireNonNull(valores[i]));
+        for (int i = 0; i < filas(); i++) d[i][columna] = r(Objects.requireNonNull(valores[i]));
         return crear(d, mathContext, tolerancia);
     }
 
     /** Submatriz con límites desde inclusivos y hasta exclusivos. */
     public final M submatriz(int filaDesde, int filaHasta, int columnaDesde, int columnaHasta) {
-        if (filaDesde < 0 || filaHasta > filas || columnaDesde < 0 || columnaHasta > columnas
+        if (filaDesde < 0 || filaHasta > filas() || columnaDesde < 0 || columnaHasta > columnas()
                 || filaDesde >= filaHasta || columnaDesde >= columnaHasta) {
             throw new IndiceMatrizException("Intervalo de submatriz inválido");
         }
@@ -198,10 +242,23 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return crear(d, mathContext, tolerancia);
     }
 
+    public final M submatriz(BigInteger filaDesde, BigInteger filaHasta,
+                             BigInteger columnaDesde, BigInteger columnaHasta) {
+        Objects.requireNonNull(filaDesde); Objects.requireNonNull(filaHasta);
+        Objects.requireNonNull(columnaDesde); Objects.requireNonNull(columnaHasta);
+        if (filaDesde.signum() < 0 || filaHasta.compareTo(filas) > 0
+                || columnaDesde.signum() < 0 || columnaHasta.compareTo(columnas) > 0
+                || filaDesde.compareTo(filaHasta) >= 0 || columnaDesde.compareTo(columnaHasta) >= 0) {
+            throw new IndiceMatrizException("Intervalo de submatriz inválido");
+        }
+        return submatriz(filaDesde.intValueExact(), filaHasta.intValueExact(),
+                columnaDesde.intValueExact(), columnaHasta.intValueExact());
+    }
+
     public final M extraerFilas(int... indices) {
         Objects.requireNonNull(indices);
         if (indices.length == 0) throw new DimensionMatrizException("Debe extraerse alguna fila");
-        BigComplex[][] d = new BigComplex[indices.length][columnas];
+        BigComplex[][] d = new BigComplex[indices.length][columnas()];
         for (int i = 0; i < indices.length; i++) {
             validarIndice(indices[i], 0);
             d[i] = obtenerFila(indices[i]);
@@ -212,27 +269,27 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M extraerColumnas(int... indices) {
         Objects.requireNonNull(indices);
         if (indices.length == 0) throw new DimensionMatrizException("Debe extraerse alguna columna");
-        BigComplex[][] d = new BigComplex[filas][indices.length];
+        BigComplex[][] d = new BigComplex[filas()][indices.length];
         for (int j = 0; j < indices.length; j++) {
             validarIndice(0, indices[j]);
-            for (int i = 0; i < filas; i++) d[i][j] = get(i, indices[j]);
+            for (int i = 0; i < filas(); i++) d[i][j] = get(i, indices[j]);
         }
         return crear(d, mathContext, tolerancia);
     }
 
     public final M eliminarFila(int fila) {
-        if (filas == 1) throw new DimensionMatrizException("No se admite una matriz sin filas");
+        if (filas() == 1) throw new DimensionMatrizException("No se admite una matriz sin filas");
         validarIndice(fila, 0);
-        int[] idx = new int[filas - 1];
-        for (int i = 0, k = 0; i < filas; i++) if (i != fila) idx[k++] = i;
+        int[] idx = new int[filas() - 1];
+        for (int i = 0, k = 0; i < filas(); i++) if (i != fila) idx[k++] = i;
         return extraerFilas(idx);
     }
 
     public final M eliminarColumna(int columna) {
-        if (columnas == 1) throw new DimensionMatrizException("No se admite una matriz sin columnas");
+        if (columnas() == 1) throw new DimensionMatrizException("No se admite una matriz sin columnas");
         validarIndice(0, columna);
-        int[] idx = new int[columnas - 1];
-        for (int j = 0, k = 0; j < columnas; j++) if (j != columna) idx[k++] = j;
+        int[] idx = new int[columnas() - 1];
+        for (int j = 0, k = 0; j < columnas(); j++) if (j != columna) idx[k++] = j;
         return extraerColumnas(idx);
     }
 
@@ -242,42 +299,42 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M concatenarHorizontal(MatrizCompleja otra) {
         mismaPolitica(otra);
-        if (filas != otra.filas()) throw new DimensionMatrizException("Las filas deben coincidir");
-        BigComplex[][] d = new BigComplex[filas][columnas + otra.columnas()];
-        for (int i = 0; i < filas; i++) {
-            for (int j = 0; j < columnas; j++) d[i][j] = get(i, j);
-            for (int j = 0; j < otra.columnas(); j++) d[i][columnas + j] = otra.get(i, j);
+        if (filas() != otra.filas()) throw new DimensionMatrizException("Las filas deben coincidir");
+        BigComplex[][] d = new BigComplex[filas()][columnas() + otra.columnas()];
+        for (int i = 0; i < filas(); i++) {
+            for (int j = 0; j < columnas(); j++) d[i][j] = get(i, j);
+            for (int j = 0; j < otra.columnas(); j++) d[i][columnas() + j] = otra.get(i, j);
         }
         return crear(d, mathContext, tolerancia);
     }
 
     public final M concatenarVertical(MatrizCompleja otra) {
         mismaPolitica(otra);
-        if (columnas != otra.columnas()) throw new DimensionMatrizException("Las columnas deben coincidir");
-        BigComplex[][] d = new BigComplex[filas + otra.filas()][columnas];
-        for (int i = 0; i < filas; i++) d[i] = obtenerFila(i);
+        if (columnas() != otra.columnas()) throw new DimensionMatrizException("Las columnas deben coincidir");
+        BigComplex[][] d = new BigComplex[filas() + otra.filas()][columnas()];
+        for (int i = 0; i < filas(); i++) d[i] = obtenerFila(i);
         for (int i = 0; i < otra.filas(); i++)
-            for (int j = 0; j < columnas; j++) d[filas + i][j] = otra.get(i, j);
+            for (int j = 0; j < columnas(); j++) d[filas() + i][j] = otra.get(i, j);
         return crear(d, mathContext, tolerancia);
     }
 
     public final M insertarFila(int posicion, BigComplex[] valores) {
-        if (posicion < 0 || posicion > filas) throw new IndiceMatrizException("Posición de fila inválida");
-        if (valores == null || valores.length != columnas) throw new DimensionMatrizException("Fila incompatible");
-        BigComplex[][] d = new BigComplex[filas + 1][columnas];
+        if (posicion < 0 || posicion > filas()) throw new IndiceMatrizException("Posición de fila inválida");
+        if (valores == null || valores.length != columnas()) throw new DimensionMatrizException("Fila incompatible");
+        BigComplex[][] d = new BigComplex[filas() + 1][columnas()];
         for (int i = 0, k = 0; i < d.length; i++) {
             if (i == posicion) {
-                for (int j = 0; j < columnas; j++) d[i][j] = r(Objects.requireNonNull(valores[j]));
+                for (int j = 0; j < columnas(); j++) d[i][j] = r(Objects.requireNonNull(valores[j]));
             } else d[i] = obtenerFila(k++);
         }
         return crear(d, mathContext, tolerancia);
     }
 
     public final M insertarColumna(int posicion, BigComplex[] valores) {
-        if (posicion < 0 || posicion > columnas) throw new IndiceMatrizException("Posición de columna inválida");
-        if (valores == null || valores.length != filas) throw new DimensionMatrizException("Columna incompatible");
-        BigComplex[][] d = new BigComplex[filas][columnas + 1];
-        for (int i = 0; i < filas; i++) {
+        if (posicion < 0 || posicion > columnas()) throw new IndiceMatrizException("Posición de columna inválida");
+        if (valores == null || valores.length != filas()) throw new DimensionMatrizException("Columna incompatible");
+        BigComplex[][] d = new BigComplex[filas()][columnas() + 1];
+        for (int i = 0; i < filas(); i++) {
             for (int j = 0, k = 0; j < d[i].length; j++) {
                 d[i][j] = j == posicion ? r(Objects.requireNonNull(valores[i])) : get(i, k++);
             }
@@ -289,29 +346,34 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (nuevasFilas <= 0 || nuevasColumnas <= 0) throw new DimensionMatrizException("Dimensión inválida");
         BigComplex v = r(Objects.requireNonNull(relleno));
         BigComplex[][] d = nuevosDatos(nuevasFilas, nuevasColumnas, v);
-        for (int i = 0; i < Math.min(filas, nuevasFilas); i++)
-            for (int j = 0; j < Math.min(columnas, nuevasColumnas); j++) d[i][j] = get(i, j);
+        for (int i = 0; i < Math.min(filas(), nuevasFilas); i++)
+            for (int j = 0; j < Math.min(columnas(), nuevasColumnas); j++) d[i][j] = get(i, j);
         return crear(d, mathContext, tolerancia);
     }
 
+    public final M redimensionar(BigInteger nuevasFilas, BigInteger nuevasColumnas, BigComplex relleno) {
+        return redimensionar(exactIntDimension(nuevasFilas, "nuevasFilas"),
+                exactIntDimension(nuevasColumnas, "nuevasColumnas"), relleno);
+    }
+
     public final M rellenar(BigComplex valor) {
-        return crear(nuevosDatos(filas, columnas, r(Objects.requireNonNull(valor))), mathContext, tolerancia);
+        return crear(nuevosDatos(filas(), columnas(), r(Objects.requireNonNull(valor))), mathContext, tolerancia);
     }
 
     public final M map(UnaryOperator<BigComplex> funcion) {
         Objects.requireNonNull(funcion);
-        BigComplex[][] d = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) d[i][j] = r(Objects.requireNonNull(funcion.apply(get(i, j))));
+        BigComplex[][] d = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) d[i][j] = r(Objects.requireNonNull(funcion.apply(get(i, j))));
         return crear(d, mathContext, tolerancia);
     }
 
     public final M zip(MatrizCompleja otra, BinaryOperator<BigComplex> funcion) {
         mismasDimensiones(otra);
         Objects.requireNonNull(funcion);
-        BigComplex[][] d = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++)
+        BigComplex[][] d = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++)
                 d[i][j] = r(Objects.requireNonNull(funcion.apply(get(i, j), otra.get(i, j))));
         return crear(d, mathContext, tolerancia);
     }
@@ -385,9 +447,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M producto(MatrizCompleja otra) {
         validarProductoCompatible(otra);
-        BigComplex[][] d = nuevosDatos(filas, otra.columnas(), ZERO);
-        for (int i = 0; i < filas; i++)
-            for (int k = 0; k < columnas; k++)
+        BigComplex[][] d = nuevosDatos(filas(), otra.columnas(), ZERO);
+        for (int i = 0; i < filas(); i++)
+            for (int k = 0; k < columnas(); k++)
                 for (int j = 0; j < otra.columnas(); j++)
                     d[i][j] = r(d[i][j].add(get(i, k).multiply(otra.get(k, j), mathContext), mathContext));
         return crear(d, mathContext, tolerancia);
@@ -421,11 +483,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         int n = otra.columnas();
         BigComplex[][] a = copiaDatos();
         BigComplex[][] b = copiarMatrizCompleja(otra);
-        BigComplex[][] c = nuevosDatos(filas, n, ZERO);
-        for (int ii = 0; ii < filas; ii += tamanoBloque) {
-            int iFin = Math.min(ii + tamanoBloque, filas);
-            for (int kk = 0; kk < columnas; kk += tamanoBloque) {
-                int kFin = Math.min(kk + tamanoBloque, columnas);
+        BigComplex[][] c = nuevosDatos(filas(), n, ZERO);
+        for (int ii = 0; ii < filas(); ii += tamanoBloque) {
+            int iFin = Math.min(ii + tamanoBloque, filas());
+            for (int kk = 0; kk < columnas(); kk += tamanoBloque) {
+                int kFin = Math.min(kk + tamanoBloque, columnas());
                 for (int jj = 0; jj < n; jj += tamanoBloque) {
                     int jFin = Math.min(jj + tamanoBloque, n);
                     for (int i = ii; i < iFin; i++) {
@@ -453,16 +515,16 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         validarUmbralPositivo(umbral);
         BigComplex[][] a = copiaDatos();
         BigComplex[][] b = copiarMatrizCompleja(otra);
-        BigComplex[][] c = nuevosDatos(filas, otra.columnas(), ZERO);
-        multiplicarDivideYVenceras(a, 0, 0, b, 0, 0, c, 0, 0, filas, columnas, otra.columnas(), umbral);
+        BigComplex[][] c = nuevosDatos(filas(), otra.columnas(), ZERO);
+        multiplicarDivideYVenceras(a, 0, 0, b, 0, 0, c, 0, 0, filas(), columnas(), otra.columnas(), umbral);
         return crear(c, mathContext, tolerancia);
     }
 
     /** Algoritmo de Winograd clásico que reduce a la mitad las multiplicaciones escalares. */
     public final M productoWinograd(MatrizCompleja otra) {
         validarProductoCompatible(otra);
-        int m = filas;
-        int k = columnas;
+        int m = filas();
+        int k = columnas();
         int n = otra.columnas();
         int pares = k / 2;
         boolean impar = (k & 1) == 1;
@@ -515,20 +577,20 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         mismaPolitica(otra);
         validarUmbralPositivo(umbral);
         if (!esCuadrada()) {
-            throw new MatrizNoCuadradaException("Strassen clásico requiere matriz cuadrada, no " + filas + "x" + columnas);
+            throw new MatrizNoCuadradaException("Strassen clásico requiere matriz cuadrada, no " + filas() + "x" + columnas());
         }
         if (otra.filas() != otra.columnas()) {
             throw new MatrizNoCuadradaException("Strassen clásico requiere segunda matriz cuadrada, no "
                     + otra.filas() + "x" + otra.columnas());
         }
-        if (filas != otra.filas()) {
+        if (filas() != otra.filas()) {
             throw new DimensionMatrizException("Strassen clásico requiere matrices cuadradas del mismo orden: "
-                    + filas + " y " + otra.filas());
+                    + filas() + " y " + otra.filas());
         }
-        if (!esPotenciaDe2(filas)) {
-            throw new DimensionMatrizException("Strassen clásico requiere orden potencia de 2, no " + filas);
+        if (!esPotenciaDe2(filas())) {
+            throw new DimensionMatrizException("Strassen clásico requiere orden potencia de 2, no " + filas());
         }
-        BigComplex[][] resultado = strassenCuadrado(copiaDatos(), copiarMatrizCompleja(otra), filas, umbral);
+        BigComplex[][] resultado = strassenCuadrado(copiaDatos(), copiarMatrizCompleja(otra), filas(), umbral);
         return crear(resultado, mathContext, tolerancia);
     }
 
@@ -560,12 +622,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M productoStrassenConRelleno(MatrizCompleja otra, int umbral) {
         validarProductoCompatible(otra);
         validarUmbralPositivo(umbral);
-        int maxDim = Math.max(filas, Math.max(columnas, otra.columnas()));
+        int maxDim = Math.max(filas(), Math.max(columnas(), otra.columnas()));
         int tam = siguientePotenciaDe2(maxDim);
         BigComplex[][] aPad = copiarConRelleno(this, tam);
         BigComplex[][] bPad = copiarConRelleno(otra, tam);
         BigComplex[][] cPad = strassenCuadrado(aPad, bPad, tam, umbral);
-        return crear(subArreglo(cPad, 0, filas, 0, otra.columnas()), mathContext, tolerancia);
+        return crear(subArreglo(cPad, 0, filas(), 0, otra.columnas()), mathContext, tolerancia);
     }
 
     /**
@@ -590,7 +652,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
      */
     public final M producto3M(MatrizCompleja otra) {
         validarProductoCompatible(otra);
-        int m = filas, k = columnas, n = otra.columnas();
+        int m = filas(), k = columnas(), n = otra.columnas();
         BigDecimal[][] ar = new BigDecimal[m][k], ai = new BigDecimal[m][k], as = new BigDecimal[m][k];
         BigDecimal[][] br = new BigDecimal[k][n], bi = new BigDecimal[k][n], bs = new BigDecimal[k][n];
         for (int i = 0; i < m; i++) {
@@ -641,7 +703,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     private void validarProductoCompatible(MatrizCompleja otra) {
         mismaPolitica(otra);
-        if (columnas != otra.filas()) {
+        if (columnas() != otra.filas()) {
             throw new DimensionMatrizException("Producto matricial incompatible");
         }
     }
@@ -915,11 +977,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigComplex[] productoPorVectorColumna(BigComplex[] vector) {
         Objects.requireNonNull(vector);
-        if (vector.length != columnas) throw new DimensionMatrizException("Vector incompatible");
-        BigComplex[] salida = new BigComplex[filas];
-        for (int i = 0; i < filas; i++) {
+        if (vector.length != columnas()) throw new DimensionMatrizException("Vector incompatible");
+        BigComplex[] salida = new BigComplex[filas()];
+        for (int i = 0; i < filas(); i++) {
             BigComplex suma = ZERO;
-            for (int j = 0; j < columnas; j++)
+            for (int j = 0; j < columnas(); j++)
                 suma = suma.add(get(i, j).multiply(Objects.requireNonNull(vector[j]), mathContext), mathContext);
             salida[i] = r(suma);
         }
@@ -928,11 +990,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigComplex[] vectorFilaPorMatriz(BigComplex[] vector) {
         Objects.requireNonNull(vector);
-        if (vector.length != filas) throw new DimensionMatrizException("Vector incompatible");
-        BigComplex[] salida = new BigComplex[columnas];
-        for (int j = 0; j < columnas; j++) {
+        if (vector.length != filas()) throw new DimensionMatrizException("Vector incompatible");
+        BigComplex[] salida = new BigComplex[columnas()];
+        for (int j = 0; j < columnas(); j++) {
             BigComplex suma = ZERO;
-            for (int i = 0; i < filas; i++)
+            for (int i = 0; i < filas(); i++)
                 suma = suma.add(Objects.requireNonNull(vector[i]).multiply(get(i, j), mathContext), mathContext);
             salida[j] = r(suma);
         }
@@ -950,7 +1012,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         Objects.requireNonNull(exponente, "El exponente no puede ser null");
         if (exponente.signum() < 0) return potenciaNegativa(exponente);
-        M resultado = identidadInterna(filas);
+        M resultado = identidadInterna(filas());
         M base = comoEste(this);
         BigInteger e = exponente;
         while (e.signum() > 0) {
@@ -983,9 +1045,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M productoKronecker(MatrizCompleja otra) {
         mismaPolitica(otra);
-        BigComplex[][] d = new BigComplex[filas * otra.filas()][columnas * otra.columnas()];
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++)
+        BigComplex[][] d = new BigComplex[filas() * otra.filas()][columnas() * otra.columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++)
                 for (int k = 0; k < otra.filas(); k++)
                     for (int l = 0; l < otra.columnas(); l++)
                         d[i * otra.filas() + k][j * otra.columnas() + l] =
@@ -995,10 +1057,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M productoKhatriRao(MatrizCompleja otra) {
         mismaPolitica(otra);
-        if (columnas != otra.columnas()) throw new DimensionMatrizException("Khatri-Rao exige igual número de columnas");
-        BigComplex[][] d = new BigComplex[filas * otra.filas()][columnas];
-        for (int j = 0; j < columnas; j++)
-            for (int i = 0; i < filas; i++)
+        if (columnas() != otra.columnas()) throw new DimensionMatrizException("Khatri-Rao exige igual número de columnas");
+        BigComplex[][] d = new BigComplex[filas() * otra.filas()][columnas()];
+        for (int j = 0; j < columnas(); j++)
+            for (int i = 0; i < filas(); i++)
                 for (int k = 0; k < otra.filas(); k++)
                     d[i * otra.filas() + k][j] = r(get(i, j).multiply(otra.get(k, j), mathContext));
         return crear(d, mathContext, tolerancia);
@@ -1026,8 +1088,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final BigComplex productoFrobenius(MatrizCompleja otra) {
         mismasDimensiones(otra);
         BigComplex s = ZERO;
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++)
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++)
                 s = s.add(get(i, j).conjugate().multiply(otra.get(i, j), mathContext), mathContext);
         return r(s);
     }
@@ -1046,13 +1108,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigComplex formaBilineal(BigComplex[] x, BigComplex[] y) {
         Objects.requireNonNull(x, "El vector x no puede ser null");
-        if (x.length != filas) throw new DimensionMatrizException("Vector izquierdo incompatible");
+        if (x.length != filas()) throw new DimensionMatrizException("Vector izquierdo incompatible");
         return productoInteriorSinConjugar(x, productoPorVectorColumna(y));
     }
 
     public final BigComplex formaSesquilineal(BigComplex[] x, BigComplex[] y) {
         Objects.requireNonNull(x, "El vector x no puede ser null");
-        if (x.length != filas) throw new DimensionMatrizException("Vector izquierdo incompatible");
+        if (x.length != filas()) throw new DimensionMatrizException("Vector izquierdo incompatible");
         return productoInterior(x, productoPorVectorColumna(y));
     }
 
@@ -1075,8 +1137,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M traspuesta() {
-        BigComplex[][] d = new BigComplex[columnas][filas];
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) d[j][i] = get(i, j);
+        BigComplex[][] d = new BigComplex[columnas()][filas()];
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) d[j][i] = get(i, j);
         return crear(d, mathContext, tolerancia);
     }
 
@@ -1093,10 +1155,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final BigComplex[] diagonalPrincipal() { return diagonales(0); }
 
     public final BigComplex[] diagonales(int desplazamiento) {
-        if (desplazamiento <= -filas || desplazamiento >= columnas)
+        if (desplazamiento <= -filas() || desplazamiento >= columnas())
             throw new IndiceMatrizException("Diagonal inexistente");
         int i0 = Math.max(0, -desplazamiento), j0 = Math.max(0, desplazamiento);
-        int n = Math.min(filas - i0, columnas - j0);
+        int n = Math.min(filas() - i0, columnas() - j0);
         BigComplex[] d = new BigComplex[n];
         for (int k = 0; k < n; k++) d[k] = get(i0 + k, j0 + k);
         return d;
@@ -1124,9 +1186,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     protected final M mapPosicional(OperacionPosicional op) {
-        BigComplex[][] d = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) d[i][j] = op.aplicar(i, j, get(i, j));
+        BigComplex[][] d = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) d[i][j] = op.aplicar(i, j, get(i, j));
         return crear(d, mathContext, tolerancia);
     }
 
@@ -1137,15 +1199,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final boolean esNula() {
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) if (!cero(get(i, j))) return false;
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) if (!cero(get(i, j))) return false;
         return true;
     }
 
     public final boolean esIdentidad() { return esCuadrada() && esIdentidadRectangular(); }
 
     public final boolean esIdentidadRectangular() {
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) {
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) {
                 BigComplex esperado = i == j ? ONE : ZERO;
                 if (!Complejos.aproximadamenteIguales(get(i, j), esperado, tolerancia, mathContext)) return false;
             }
@@ -1153,25 +1215,25 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final boolean esDiagonal() {
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) if (i != j && !cero(get(i, j))) return false;
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) if (i != j && !cero(get(i, j))) return false;
         return true;
     }
 
     public final boolean esEscalar() {
         if (!esCuadrada() || !esDiagonal()) return false;
-        for (int i = 1; i < filas; i++)
+        for (int i = 1; i < filas(); i++)
             if (!Complejos.aproximadamenteIguales(get(0, 0), get(i, i), tolerancia, mathContext)) return false;
         return true;
     }
 
     public final boolean esTriangularSuperior() {
-        for (int i = 1; i < filas; i++) for (int j = 0; j < Math.min(i, columnas); j++) if (!cero(get(i, j))) return false;
+        for (int i = 1; i < filas(); i++) for (int j = 0; j < Math.min(i, columnas()); j++) if (!cero(get(i, j))) return false;
         return true;
     }
 
     public final boolean esTriangularInferior() {
-        for (int i = 0; i < filas; i++) for (int j = i + 1; j < columnas; j++) if (!cero(get(i, j))) return false;
+        for (int i = 0; i < filas(); i++) for (int j = i + 1; j < columnas(); j++) if (!cero(get(i, j))) return false;
         return true;
     }
 
@@ -1184,7 +1246,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     private boolean diagonalCero() {
-        for (int i = 0; i < Math.min(filas, columnas); i++) if (!cero(get(i, i))) return false;
+        for (int i = 0; i < Math.min(filas(), columnas()); i++) if (!cero(get(i, i))) return false;
         return true;
     }
 
@@ -1201,24 +1263,24 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     private boolean soloBandas(Set<Integer> bandas) {
-        for (int i = 0; i < filas; i++)
-            for (int j = 0; j < columnas; j++) if (!bandas.contains(j - i) && !cero(get(i, j))) return false;
+        for (int i = 0; i < filas(); i++)
+            for (int j = 0; j < columnas(); j++) if (!bandas.contains(j - i) && !cero(get(i, j))) return false;
         return true;
     }
 
     public final boolean esMatrizBanda() {
-        return anchoDeBandaSuperior() + anchoDeBandaInferior() + 1 < Math.max(filas, columnas);
+        return anchoDeBandaSuperior() + anchoDeBandaInferior() + 1 < Math.max(filas(), columnas());
     }
 
     public final int anchoDeBandaSuperior() {
         int ancho = 0;
-        for (int i = 0; i < filas; i++) for (int j = i; j < columnas; j++) if (!cero(get(i, j))) ancho = Math.max(ancho, j - i);
+        for (int i = 0; i < filas(); i++) for (int j = i; j < columnas(); j++) if (!cero(get(i, j))) ancho = Math.max(ancho, j - i);
         return ancho;
     }
 
     public final int anchoDeBandaInferior() {
         int ancho = 0;
-        for (int i = 0; i < filas; i++) for (int j = 0; j <= Math.min(i, columnas - 1); j++)
+        for (int i = 0; i < filas(); i++) for (int j = 0; j <= Math.min(i, columnas() - 1); j++)
             if (!cero(get(i, j))) ancho = Math.max(ancho, i - j);
         return ancho;
     }
@@ -1227,38 +1289,38 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final boolean esHessenbergInferior() { return anchoDeBandaSuperior() <= 1; }
 
     public final boolean esToeplitz() {
-        for (int i = 1; i < filas; i++) for (int j = 1; j < columnas; j++)
+        for (int i = 1; i < filas(); i++) for (int j = 1; j < columnas(); j++)
             if (!Complejos.aproximadamenteIguales(get(i, j), get(i - 1, j - 1), tolerancia, mathContext)) return false;
         return true;
     }
 
     public final boolean esHankel() {
-        for (int i = 1; i < filas; i++) for (int j = 0; j + 1 < columnas; j++)
+        for (int i = 1; i < filas(); i++) for (int j = 0; j + 1 < columnas(); j++)
             if (!Complejos.aproximadamenteIguales(get(i, j), get(i - 1, j + 1), tolerancia, mathContext)) return false;
         return true;
     }
 
     public final boolean esCirculante() {
         if (!esCuadrada()) return false;
-        for (int i = 1; i < filas; i++) for (int j = 0; j < columnas; j++)
-            if (!Complejos.aproximadamenteIguales(get(i, j), get(i - 1, (j - 1 + columnas) % columnas),
+        for (int i = 1; i < filas(); i++) for (int j = 0; j < columnas(); j++)
+            if (!Complejos.aproximadamenteIguales(get(i, j), get(i - 1, (j - 1 + columnas()) % columnas()),
                     tolerancia, mathContext)) return false;
         return true;
     }
 
     public final boolean esMatrizDePermutacion() {
         if (!esCuadrada()) return false;
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             int unos = 0;
-            for (int j = 0; j < columnas; j++) {
+            for (int j = 0; j < columnas(); j++) {
                 if (Complejos.aproximadamenteIguales(get(i, j), ONE, tolerancia, mathContext)) unos++;
                 else if (!cero(get(i, j))) return false;
             }
             if (unos != 1) return false;
         }
-        for (int j = 0; j < columnas; j++) {
+        for (int j = 0; j < columnas(); j++) {
             int unos = 0;
-            for (int i = 0; i < filas; i++) if (Complejos.aproximadamenteIguales(get(i, j), ONE, tolerancia, mathContext)) unos++;
+            for (int i = 0; i < filas(); i++) if (Complejos.aproximadamenteIguales(get(i, j), ONE, tolerancia, mathContext)) unos++;
             if (unos != 1) return false;
         }
         return true;
@@ -1266,28 +1328,28 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final boolean esMonomial() {
         if (!esCuadrada()) return false;
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             int nz = 0;
-            for (int j = 0; j < columnas; j++) if (!cero(get(i, j))) nz++;
+            for (int j = 0; j < columnas(); j++) if (!cero(get(i, j))) nz++;
             if (nz != 1) return false;
         }
-        for (int j = 0; j < columnas; j++) {
+        for (int j = 0; j < columnas(); j++) {
             int nz = 0;
-            for (int i = 0; i < filas; i++) if (!cero(get(i, j))) nz++;
+            for (int i = 0; i < filas(); i++) if (!cero(get(i, j))) nz++;
             if (nz != 1) return false;
         }
         return true;
     }
 
     public final boolean esMatrizPorBloques(int[] cortesFilas, int[] cortesColumnas) {
-        validarParticion(cortesFilas, filas);
-        validarParticion(cortesColumnas, columnas);
+        validarParticion(cortesFilas, filas());
+        validarParticion(cortesColumnas, columnas());
         return true;
     }
 
     public final boolean esDiagonalPorBloques(int[] tamanos) {
         if (!esCuadrada()) return false;
-        validarTamanosBloques(tamanos, filas);
+        validarTamanosBloques(tamanos, filas());
         int inicioI = 0;
         for (int bi = 0; bi < tamanos.length; bi++) {
             int inicioJ = 0;
@@ -1305,20 +1367,20 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigDecimal densidad() {
         int nz = 0;
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) if (!cero(get(i, j))) nz++;
-        return BigDecimal.valueOf(nz).divide(BigDecimal.valueOf((long) filas * columnas), mathContext);
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) if (!cero(get(i, j))) nz++;
+        return BigDecimal.valueOf(nz).divide(BigDecimal.valueOf((long) filas() * columnas()), mathContext);
     }
 
     public final boolean esDispersa() { return densidad().compareTo(new BigDecimal("0.2")) <= 0; }
 
     public final boolean esBinaria() {
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!cero(get(i, j)) && !Complejos.aproximadamenteIguales(get(i, j), ONE, tolerancia, mathContext)) return false;
         return true;
     }
 
     public final boolean esMatrizDeSignos() {
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) {
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) {
             BigComplex z = get(i, j);
             if (!z.isReal() || (z.re.compareTo(BigDecimal.ONE) != 0 && z.re.compareTo(BigDecimal.ONE.negate()) != 0)) return false;
         }
@@ -1326,22 +1388,22 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final boolean esNoNegativa() {
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!cero(BigComplex.valueOf(get(i, j).im)) || get(i, j).re.compareTo(tolerancia.negate()) < 0) return false;
         return true;
     }
 
     public final boolean esPositivaPorEntradas() {
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!cero(BigComplex.valueOf(get(i, j).im)) || get(i, j).re.compareTo(tolerancia) <= 0) return false;
         return true;
     }
 
     public final boolean esEstocasticaPorFilas() {
         if (!esNoNegativa()) return false;
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             BigComplex s = ZERO;
-            for (int j = 0; j < columnas; j++) s = s.add(get(i, j), mathContext);
+            for (int j = 0; j < columnas(); j++) s = s.add(get(i, j), mathContext);
             if (!Complejos.aproximadamenteIguales(s, ONE, tolerancia, mathContext)) return false;
         }
         return true;
@@ -1368,7 +1430,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final boolean esNilpotente() {
         if (!esCuadrada()) return false;
         M p = comoEste(this);
-        for (int k = 1; k <= filas; k++) {
+        for (int k = 1; k <= filas(); k++) {
             if (p.esNula()) return true;
             p = p.producto(this);
         }
@@ -1378,7 +1440,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final int indiceDeNilpotencia() {
         if (!esCuadrada()) throw new MatrizNoCuadradaException("Nilpotencia exige matriz cuadrada");
         M p = comoEste(this);
-        for (int k = 1; k <= filas; k++) {
+        for (int k = 1; k <= filas(); k++) {
             if (p.esNula()) return k;
             p = p.producto(this);
         }
@@ -1388,7 +1450,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final boolean esPeriodica() {
         if (!esCuadrada()) return false;
         M p = comoEste(this);
-        for (int k = 1; k <= 2 * filas * filas + 1; k++) {
+        for (int k = 1; k <= 2 * filas() * filas() + 1; k++) {
             if (k > 1 && p.aproximadamenteIgual(this, tolerancia)) return true;
             p = p.producto(this);
         }
@@ -1398,7 +1460,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final int periodo() {
         exigirCuadrada();
         M p = comoEste(this);
-        for (int k = 1; k <= 2 * filas * filas + 1; k++) {
+        for (int k = 1; k <= 2 * filas() * filas() + 1; k++) {
             if (k > 1 && p.aproximadamenteIgual(this, tolerancia)) return k - 1;
             p = p.producto(this);
         }
@@ -1408,9 +1470,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final boolean esSingular() { return esCuadrada() && cero(determinante()); }
     public final boolean esRegular() { return esCuadrada() && !esSingular(); }
     public final boolean esInvertible() { return esRegular(); }
-    public final boolean tieneRangoCompleto() { return rango() == Math.min(filas, columnas); }
-    public final boolean tieneRangoCompletoPorFilas() { return rango() == filas; }
-    public final boolean tieneRangoCompletoPorColumnas() { return rango() == columnas; }
+    public final boolean tieneRangoCompleto() { return rango() == Math.min(filas(), columnas()); }
+    public final boolean tieneRangoCompletoPorFilas() { return rango() == filas(); }
+    public final boolean tieneRangoCompletoPorColumnas() { return rango() == columnas(); }
     public final boolean esProyector() { return esIdempotente(); }
     public final boolean esProyectorOrtogonal() { return esProyector() && esHermitica(); }
     public final boolean esProyectorOblicuo() { return esProyector() && !esHermitica(); }
@@ -1428,7 +1490,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Una matriz cuadrada es reducible si su grafo dirigido asociado no es fuertemente conexo. */
     public final boolean esReducible() {
         if (!esCuadrada()) return false;
-        if (filas == 1) return false;
+        if (filas() == 1) return false;
         return componentesFuertementeConexas().size() > 1;
     }
 
@@ -1437,7 +1499,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Componentes fuertemente conexas del grafo dirigido de entradas no nulas (Kosaraju). */
     public final List<List<Integer>> componentesFuertementeConexas() {
         exigirCuadrada();
-        int n = filas;
+        int n = filas();
         boolean[] visitado = new boolean[n];
         List<Integer> orden = new ArrayList<>(n);
         for (int i = 0; i < n; i++) if (!visitado[i]) dfsPostOrden(i, visitado, orden);
@@ -1456,7 +1518,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     private void dfsPostOrden(int u, boolean[] visitado, List<Integer> orden) {
         visitado[u] = true;
-        for (int v = 0; v < filas; v++) {
+        for (int v = 0; v < filas(); v++) {
             if (!visitado[v] && !cero(get(u, v))) dfsPostOrden(v, visitado, orden);
         }
         orden.add(u);
@@ -1465,20 +1527,20 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     private void dfsTranspuesto(int u, boolean[] visitado, List<Integer> comp) {
         visitado[u] = true;
         comp.add(u);
-        for (int v = 0; v < filas; v++) {
+        for (int v = 0; v < filas(); v++) {
             if (!visitado[v] && !cero(get(v, u))) dfsTranspuesto(v, visitado, comp);
         }
     }
 
     public final boolean conmutaCon(MatrizCompleja otra) {
         mismaPolitica(otra);
-        if (!esCuadrada() || filas != otra.filas() || otra.filas() != otra.columnas()) return false;
+        if (!esCuadrada() || filas() != otra.filas() || otra.filas() != otra.columnas()) return false;
         return producto(otra).aproximadamenteIgual(comoEste(otra).producto(this), tolerancia);
     }
 
     public final boolean esSemejanteA(MatrizCompleja otra) {
         mismaPolitica(otra);
-        if (!esCuadrada() || filas != otra.filas() || otra.filas() != otra.columnas()) return false;
+        if (!esCuadrada() || filas() != otra.filas() || otra.filas() != otra.columnas()) return false;
         M b = comoEste(otra);
         if (!Complejos.aproximadamenteIguales(traza(), b.traza(), tolerancia, mathContext)
                 || !Complejos.aproximadamenteIguales(determinante(), b.determinante(), tolerancia, mathContext)
@@ -1501,15 +1563,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Para hermíticas, la congruencia se decide por la inercia de Sylvester. */
     public final boolean esCongruenteCon(MatrizCompleja otra) {
         M b = comoEste(otra);
-        if (!esHermitica() || !b.esHermitica() || filas != b.filas()) return false;
+        if (!esHermitica() || !b.esHermitica() || filas() != b.filas()) return false;
         return Arrays.equals(inercia(), b.inercia());
     }
 
     public final boolean esDiagonalmenteDominantePorFilas() {
         if (!esCuadrada()) return false;
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             BigDecimal suma = BigDecimal.ZERO;
-            for (int j = 0; j < columnas; j++) if (i != j) suma = suma.add(get(i, j).abs(mathContext), mathContext);
+            for (int j = 0; j < columnas(); j++) if (i != j) suma = suma.add(get(i, j).abs(mathContext), mathContext);
             if (get(i, i).abs(mathContext).compareTo(suma) < 0) return false;
         }
         return true;
@@ -1519,9 +1581,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final boolean esEstrictamenteDiagonalmenteDominante() {
         if (!esCuadrada()) return false;
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             BigDecimal suma = BigDecimal.ZERO;
-            for (int j = 0; j < columnas; j++) if (i != j) suma = suma.add(get(i, j).abs(mathContext), mathContext);
+            for (int j = 0; j < columnas(); j++) if (i != j) suma = suma.add(get(i, j).abs(mathContext), mathContext);
             if (get(i, i).abs(mathContext).compareTo(suma) <= 0) return false;
         }
         return true;
@@ -1535,26 +1597,26 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final boolean esUnitariaAproximadamente(BigDecimal tol) {
         Complejos.validarTolerancia(tol);
-        return esCuadrada() && adjuntaHermitica().producto(this).aproximadamenteIgual(identidadInterna(filas), tol);
+        return esCuadrada() && adjuntaHermitica().producto(this).aproximadamenteIgual(identidadInterna(filas()), tol);
     }
 
     public final boolean igualExacta(MatrizCompleja otra) {
-        if (otra == null || filas != otra.filas() || columnas != otra.columnas()) return false;
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        if (otra == null || filas() != otra.filas() || columnas() != otra.columnas()) return false;
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!get(i, j).equals(otra.get(i, j))) return false;
         return true;
     }
 
     public final boolean aproximadamenteIgual(MatrizCompleja otra, BigDecimal tol) {
         Complejos.validarTolerancia(tol);
-        if (otra == null || filas != otra.filas() || columnas != otra.columnas()) return false;
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        if (otra == null || filas() != otra.filas() || columnas() != otra.columnas()) return false;
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             if (!Complejos.aproximadamenteIguales(get(i, j), otra.get(i, j), tol, mathContext)) return false;
         return true;
     }
 
     private boolean todosReales() {
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) if (!cero(BigComplex.valueOf(get(i, j).im))) return false;
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) if (!cero(BigComplex.valueOf(get(i, j).im))) return false;
         return true;
     }
 
@@ -1570,7 +1632,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (escalarNoNulo == null || cero(escalarNoNulo))
             throw new DivisionPorCeroException("La operación elemental debe ser reversible");
         BigComplex[][] d = copiaDatos();
-        for (int j = 0; j < columnas; j++) d[i][j] = r(d[i][j].multiply(escalarNoNulo, mathContext));
+        for (int j = 0; j < columnas(); j++) d[i][j] = r(d[i][j].multiply(escalarNoNulo, mathContext));
         return crear(d, mathContext, tolerancia);
     }
 
@@ -1578,7 +1640,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         validarIndice(origen, 0); validarIndice(destino, 0); Objects.requireNonNull(escalar);
         if (origen == destino) throw new OperacionNoDefinidaException("La operación elemental exige filas origen y destino distintas");
         BigComplex[][] d = copiaDatos();
-        for (int j = 0; j < columnas; j++)
+        for (int j = 0; j < columnas(); j++)
             d[destino][j] = r(d[destino][j].add(d[origen][j].multiply(escalar, mathContext), mathContext));
         return crear(d, mathContext, tolerancia);
     }
@@ -1586,7 +1648,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M intercambiarColumnas(int i, int j) {
         validarIndice(0, i); validarIndice(0, j);
         BigComplex[][] d = copiaDatos();
-        for (int f = 0; f < filas; f++) {
+        for (int f = 0; f < filas(); f++) {
             BigComplex tmp = d[f][i]; d[f][i] = d[f][j]; d[f][j] = tmp;
         }
         return crear(d, mathContext, tolerancia);
@@ -1597,7 +1659,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (escalarNoNulo == null || cero(escalarNoNulo))
             throw new DivisionPorCeroException("La operación elemental debe ser reversible");
         BigComplex[][] d = copiaDatos();
-        for (int i = 0; i < filas; i++) d[i][j] = r(d[i][j].multiply(escalarNoNulo, mathContext));
+        for (int i = 0; i < filas(); i++) d[i][j] = r(d[i][j].multiply(escalarNoNulo, mathContext));
         return crear(d, mathContext, tolerancia);
     }
 
@@ -1605,7 +1667,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         validarIndice(0, origen); validarIndice(0, destino); Objects.requireNonNull(escalar);
         if (origen == destino) throw new OperacionNoDefinidaException("La operación elemental exige columnas origen y destino distintas");
         BigComplex[][] d = copiaDatos();
-        for (int i = 0; i < filas; i++)
+        for (int i = 0; i < filas(); i++)
             d[i][destino] = r(d[i][destino].add(d[i][origen].multiply(escalar, mathContext), mathContext));
         return crear(d, mathContext, tolerancia);
     }
@@ -1648,12 +1710,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Eliminación gaussiana con pivoteo total (intercambio de filas y columnas). */
     public final M pivoteoTotal() {
         BigComplex[][] a = copiaDatos();
-        int kMax = Math.min(filas, columnas);
+        int kMax = Math.min(filas(), columnas());
         for (int k = 0; k < kMax; k++) {
             int mejorI = k, mejorJ = k;
             BigDecimal mejorAbs = BigDecimal.ZERO;
-            for (int i = k; i < filas; i++) {
-                for (int j = k; j < columnas; j++) {
+            for (int i = k; i < filas(); i++) {
+                for (int j = k; j < columnas(); j++) {
                     BigDecimal abs = a[i][j].abs(mathContext);
                     if (abs.compareTo(mejorAbs) > 0) {
                         mejorAbs = abs;
@@ -1667,15 +1729,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 BigComplex[] tmp = a[k]; a[k] = a[mejorI]; a[mejorI] = tmp;
             }
             if (mejorJ != k) {
-                for (int i = 0; i < filas; i++) {
+                for (int i = 0; i < filas(); i++) {
                     BigComplex tmp = a[i][k]; a[i][k] = a[i][mejorJ]; a[i][mejorJ] = tmp;
                 }
             }
             BigComplex pivote = a[k][k];
-            for (int i = k + 1; i < filas; i++) {
+            for (int i = k + 1; i < filas(); i++) {
                 if (cero(a[i][k])) continue;
                 BigComplex factor = a[i][k].divide(pivote, mathContext);
-                for (int j = k + 1; j < columnas; j++) {
+                for (int j = k + 1; j < columnas(); j++) {
                     a[i][j] = r(a[i][j].subtract(factor.multiply(a[k][j], mathContext), mathContext));
                 }
                 a[i][k] = ZERO;
@@ -1687,17 +1749,17 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Eliminación gaussiana con pivoteo parcial escalado por la norma infinito de cada fila. */
     public final M pivoteoEscalado() {
         BigComplex[][] a = copiaDatos();
-        BigDecimal[] escalas = new BigDecimal[filas];
-        for (int i = 0; i < filas; i++) {
+        BigDecimal[] escalas = new BigDecimal[filas()];
+        for (int i = 0; i < filas(); i++) {
             BigDecimal max = BigDecimal.ZERO;
-            for (int j = 0; j < columnas; j++) max = max.max(a[i][j].abs(mathContext));
+            for (int j = 0; j < columnas(); j++) max = max.max(a[i][j].abs(mathContext));
             escalas[i] = max;
         }
         int filaPivote = 0;
-        for (int col = 0; col < columnas && filaPivote < filas; col++) {
+        for (int col = 0; col < columnas() && filaPivote < filas(); col++) {
             int mejor = -1;
             BigDecimal mejorRatio = BigDecimal.ZERO;
-            for (int i = filaPivote; i < filas; i++) {
+            for (int i = filaPivote; i < filas(); i++) {
                 if (escalas[i].compareTo(tolerancia) <= 0) continue;
                 BigDecimal abs = a[i][col].abs(mathContext);
                 if (abs.compareTo(tolerancia) <= 0) continue;
@@ -1713,10 +1775,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 BigDecimal tmpS = escalas[mejor]; escalas[mejor] = escalas[filaPivote]; escalas[filaPivote] = tmpS;
             }
             BigComplex pivote = a[filaPivote][col];
-            for (int i = filaPivote + 1; i < filas; i++) {
+            for (int i = filaPivote + 1; i < filas(); i++) {
                 if (cero(a[i][col])) continue;
                 BigComplex factor = a[i][col].divide(pivote, mathContext);
-                for (int j = col + 1; j < columnas; j++) {
+                for (int j = col + 1; j < columnas(); j++) {
                     a[i][j] = r(a[i][j].subtract(factor.multiply(a[filaPivote][j], mathContext), mathContext));
                 }
                 a[i][col] = ZERO;
@@ -1731,14 +1793,14 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         BigComplex[][] a = copiaDatos();
         List<String> ops = new ArrayList<>();
         List<Integer> perm = new ArrayList<>();
-        for (int i = 0; i < filas; i++) perm.add(i);
+        for (int i = 0; i < filas(); i++) perm.add(i);
         List<int[]> pivotes = new ArrayList<>();
         List<BigDecimal> escalas = new ArrayList<>();
         int signo = 1, filaPivote = 0;
-        for (int col = 0; col < columnas && filaPivote < filas; col++) {
+        for (int col = 0; col < columnas() && filaPivote < filas(); col++) {
             int mejor = filaPivote;
             BigDecimal mejorAbs = a[mejor][col].abs(mathContext);
-            for (int i = filaPivote + 1; i < filas; i++) {
+            for (int i = filaPivote + 1; i < filas(); i++) {
                 BigDecimal abs = a[i][col].abs(mathContext);
                 if (abs.compareTo(mejorAbs) > 0) { mejor = i; mejorAbs = abs; }
             }
@@ -1751,15 +1813,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
             BigComplex pivote = a[filaPivote][col];
             escalas.add(pivote.abs(mathContext));
             if (reducida) {
-                for (int j = col; j < columnas; j++) a[filaPivote][j] = r(a[filaPivote][j].divide(pivote, mathContext));
+                for (int j = col; j < columnas(); j++) a[filaPivote][j] = r(a[filaPivote][j].divide(pivote, mathContext));
                 ops.add("F" + filaPivote + " /= " + pivote);
                 pivote = ONE;
             }
             int desde = reducida ? 0 : filaPivote + 1;
-            for (int i = desde; i < filas; i++) {
+            for (int i = desde; i < filas(); i++) {
                 if (i == filaPivote || cero(a[i][col])) continue;
                 BigComplex factor = a[i][col].divide(pivote, mathContext);
-                for (int j = col; j < columnas; j++)
+                for (int j = col; j < columnas(); j++)
                     a[i][j] = r(a[i][j].subtract(factor.multiply(a[filaPivote][j], mathContext), mathContext));
                 a[i][col] = ZERO;
                 ops.add("F" + i + " -= (" + factor + ")F" + filaPivote);
@@ -1769,7 +1831,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         }
         List<Integer> cols = pivotes.stream().map(p -> p[1]).toList();
         List<Integer> libres = new ArrayList<>();
-        for (int j = 0; j < columnas; j++) if (!cols.contains(j)) libres.add(j);
+        for (int j = 0; j < columnas(); j++) if (!cols.contains(j)) libres.add(j);
         return new ResultadoEliminacion<>(crear(a, mathContext, tolerancia), ops, perm, pivotes,
                 signo, escalas, tolerancia, pivotes.size(), cols, libres);
     }
@@ -1785,7 +1847,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final int rangoPorGauss() { return rango(); }
     public final int rangoPorSVD() {
         ResultadoSVD<M> svd = descomposicionSVD();
-        int k = Math.min(filas, columnas);
+        int k = Math.min(filas(), columnas());
         BigDecimal umbral = tolerancia.multiply(BigDecimal.valueOf(100), mathContext);
         int r = 0;
         for (int i = 0; i < k; i++) {
@@ -1795,10 +1857,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final int rangoPorMenores() {
-        int max = Math.min(filas, columnas);
+        int max = Math.min(filas(), columnas());
         for (int k = max; k >= 1; k--) {
-            for (int[] rs : combinaciones(filas, k))
-                for (int[] cs : combinaciones(columnas, k))
+            for (int[] rs : combinaciones(filas(), k))
+                for (int[] cs : combinaciones(columnas(), k))
                     if (!cero(extraerFilas(rs).extraerColumnas(cs).determinante())) return k;
         }
         return 0;
@@ -1818,7 +1880,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         }
     }
 
-    public final int nulidad() { return columnas - rango(); }
+    public final int nulidad() { return columnas() - rango(); }
 
     public final BigComplex determinante() { return determinanteGauss(); }
 
@@ -1827,17 +1889,17 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         BigComplex[][] a = copiaDatos();
         BigComplex det = ONE;
         int signo = 1;
-        for (int k = 0; k < filas; k++) {
+        for (int k = 0; k < filas(); k++) {
             int p = k;
-            for (int i = k + 1; i < filas; i++)
+            for (int i = k + 1; i < filas(); i++)
                 if (a[i][k].abs(mathContext).compareTo(a[p][k].abs(mathContext)) > 0) p = i;
             if (cero(a[p][k])) return ZERO;
             if (p != k) { BigComplex[] tmp = a[p]; a[p] = a[k]; a[k] = tmp; signo = -signo; }
             BigComplex piv = a[k][k];
             det = r(det.multiply(piv, mathContext));
-            for (int i = k + 1; i < filas; i++) {
+            for (int i = k + 1; i < filas(); i++) {
                 BigComplex factor = a[i][k].divide(piv, mathContext);
-                for (int j = k + 1; j < filas; j++)
+                for (int j = k + 1; j < filas(); j++)
                     a[i][j] = r(a[i][j].subtract(factor.multiply(a[k][j], mathContext), mathContext));
             }
         }
@@ -1846,10 +1908,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigComplex determinanteLaplace() {
         exigirCuadrada();
-        if (filas == 1) return get(0, 0);
-        if (filas == 2) return determinante2x2();
+        if (filas() == 1) return get(0, 0);
+        if (filas() == 2) return determinante2x2();
         BigComplex s = ZERO;
-        for (int j = 0; j < columnas; j++) s = s.add(get(0, j).multiply(cofactor(0, j), mathContext), mathContext);
+        for (int j = 0; j < columnas(); j++) s = s.add(get(0, j).multiply(cofactor(0, j), mathContext), mathContext);
         return r(s);
     }
 
@@ -1859,7 +1921,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         try {
             ResultadoLU<M> lu = descomposicionLUP();
             BigComplex det = lu.signo() < 0 ? Complejos.MINUS_ONE : ONE;
-            for (int i = 0; i < filas; i++) det = r(det.multiply(lu.u().get(i, i), mathContext));
+            for (int i = 0; i < filas(); i++) det = r(det.multiply(lu.u().get(i, i), mathContext));
             return det;
         } catch (MatrizSingularException e) {
             return ZERO;
@@ -1869,7 +1931,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Algoritmo de Bareiss libre de fracciones (identidad de Sylvester). */
     public final BigComplex determinanteBareiss() {
         exigirCuadrada();
-        int n = filas;
+        int n = filas();
         BigComplex[][] a = copiaDatos();
         BigComplex prevPivote = ONE;
         int signo = 1;
@@ -1899,7 +1961,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final BigComplex determinanteCholesky() {
         ResultadoLU<M> ch = descomposicionCholesky();
         BigComplex prod = ONE;
-        for (int i = 0; i < filas; i++) prod = r(prod.multiply(ch.l().get(i, i), mathContext));
+        for (int i = 0; i < filas(); i++) prod = r(prod.multiply(ch.l().get(i, i), mathContext));
         return r(prod.multiply(prod, mathContext));
     }
 
@@ -1908,20 +1970,20 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         ResultadoQR<M> qr = descomposicionQRHouseholder();
         BigComplex prodR = ONE;
-        for (int i = 0; i < filas; i++) prodR = r(prodR.multiply(qr.r().get(i, i), mathContext));
+        for (int i = 0; i < filas(); i++) prodR = r(prodR.multiply(qr.r().get(i, i), mathContext));
         if (cero(prodR)) return ZERO;
         return r(qr.q().determinanteGauss().multiply(prodR, mathContext));
     }
 
     public final BigComplex determinante2x2() {
-        if (filas != 2 || columnas != 2) throw new DimensionMatrizException("Se requiere tamaño 2x2");
+        if (filas() != 2 || columnas() != 2) throw new DimensionMatrizException("Se requiere tamaño 2x2");
         return r(get(0, 0).multiply(get(1, 1), mathContext)
                 .subtract(get(0, 1).multiply(get(1, 0), mathContext), mathContext));
     }
 
     /** Regla directa de Sarrus de seis términos para matrices 3×3. */
     public final BigComplex determinante3x3Sarrus() {
-        if (filas != 3 || columnas != 3) throw new DimensionMatrizException("Sarrus solo se define para 3x3");
+        if (filas() != 3 || columnas() != 3) throw new DimensionMatrizException("Sarrus solo se define para 3x3");
         BigComplex p1 = get(0, 0).multiply(get(1, 1), mathContext).multiply(get(2, 2), mathContext);
         BigComplex p2 = get(0, 1).multiply(get(1, 2), mathContext).multiply(get(2, 0), mathContext);
         BigComplex p3 = get(0, 2).multiply(get(1, 0), mathContext).multiply(get(2, 1), mathContext);
@@ -1934,28 +1996,28 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M menor(int fila, int columna) {
         exigirCuadrada(); validarIndice(fila, columna);
-        if (filas == 1) throw new OperacionNoDefinidaException("El menor 0x0 no se materializa");
+        if (filas() == 1) throw new OperacionNoDefinidaException("El menor 0x0 no se materializa");
         return eliminarFilaYColumna(fila, columna);
     }
 
     public final BigComplex cofactor(int fila, int columna) {
         exigirCuadrada(); validarIndice(fila, columna);
-        BigComplex det = filas == 1 ? ONE : menor(fila, columna).determinante();
+        BigComplex det = filas() == 1 ? ONE : menor(fila, columna).determinante();
         return ((fila + columna) & 1) == 0 ? det : det.negate();
     }
 
     public final M matrizDeMenores() {
         exigirCuadrada();
-        BigComplex[][] d = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
-            d[i][j] = filas == 1 ? ONE : menor(i, j).determinante();
+        BigComplex[][] d = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
+            d[i][j] = filas() == 1 ? ONE : menor(i, j).determinante();
         return crear(d, mathContext, tolerancia);
     }
 
     public final M matrizDeCofactores() {
         exigirCuadrada();
-        BigComplex[][] d = new BigComplex[filas][columnas];
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) d[i][j] = cofactor(i, j);
+        BigComplex[][] d = new BigComplex[filas()][columnas()];
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) d[i][j] = cofactor(i, j);
         return crear(d, mathContext, tolerancia);
     }
 
@@ -1964,25 +2026,25 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final List<BigComplex> menoresPrincipalesLideres() {
         exigirCuadrada();
         List<BigComplex> salida = new ArrayList<>();
-        for (int k = 1; k <= filas; k++) salida.add(submatriz(0, k, 0, k).determinante());
+        for (int k = 1; k <= filas(); k++) salida.add(submatriz(0, k, 0, k).determinante());
         return List.copyOf(salida);
     }
 
     public final List<BigComplex> menoresPrincipales() {
         exigirCuadrada();
         List<BigComplex> salida = new ArrayList<>();
-        for (int k = 1; k <= filas; k++)
-            for (int[] idx : combinaciones(filas, k)) salida.add(extraerFilas(idx).extraerColumnas(idx).determinante());
+        for (int k = 1; k <= filas(); k++)
+            for (int[] idx : combinaciones(filas(), k)) salida.add(extraerFilas(idx).extraerColumnas(idx).determinante());
         return List.copyOf(salida);
     }
 
     public final M complementoDeSchur(int corte) {
         exigirCuadrada();
-        if (corte <= 0 || corte >= filas) throw new DimensionMatrizException("Corte de bloque inválido");
+        if (corte <= 0 || corte >= filas()) throw new DimensionMatrizException("Corte de bloque inválido");
         M a = submatriz(0, corte, 0, corte);
-        M b = submatriz(0, corte, corte, columnas);
-        M c = submatriz(corte, filas, 0, corte);
-        M d = submatriz(corte, filas, corte, columnas);
+        M b = submatriz(0, corte, corte, columnas());
+        M c = submatriz(corte, filas(), 0, corte);
+        M d = submatriz(corte, filas(), corte, columnas());
         return d.resta(c.producto(a.inversa()).producto(b));
     }
 
@@ -1990,7 +2052,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigComplex determinantePorBloques(int corte) {
         exigirCuadrada();
-        if (corte <= 0 || corte >= filas) throw new DimensionMatrizException("Corte de bloque inválido");
+        if (corte <= 0 || corte >= filas()) throw new DimensionMatrizException("Corte de bloque inválido");
         M a = submatriz(0, corte, 0, corte);
         return r(a.determinante().multiply(complementoDeSchur(corte).determinante(), mathContext));
     }
@@ -1999,7 +2061,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M inversaGaussJordan() {
         exigirCuadrada();
-        int n = filas;
+        int n = filas();
         BigComplex[][] aug = new BigComplex[n][2 * n];
         for (int i = 0; i < n; i++) for (int j = 0; j < 2 * n; j++)
             aug[i][j] = j < n ? get(i, j) : (j - n == i ? ONE : ZERO);
@@ -2037,8 +2099,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M inversaDiagonal() {
         if (!esCuadrada() || !esDiagonal()) throw new OperacionNoDefinidaException("Se requiere matriz diagonal cuadrada");
-        BigComplex[][] d = nuevosDatos(filas, filas, ZERO);
-        for (int i = 0; i < filas; i++) {
+        BigComplex[][] d = nuevosDatos(filas(), filas(), ZERO);
+        for (int i = 0; i < filas(); i++) {
             if (cero(get(i, i))) throw new MatrizSingularException("Cero diagonal");
             d[i][i] = get(i, i).reciprocal(mathContext);
         }
@@ -2048,8 +2110,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Inversa directa de una matriz triangular cuadrada mediante sustitución triangular O(n³/3). */
     public final M inversaTriangular() {
         exigirCuadrada();
-        if (esTriangularInferior()) return sustitucionAdelante(identidadInterna(filas));
-        if (esTriangularSuperior()) return sustitucionAtras(identidadInterna(filas));
+        if (esTriangularInferior()) return sustitucionAdelante(identidadInterna(filas()));
+        if (esTriangularSuperior()) return sustitucionAtras(identidadInterna(filas()));
         throw new OperacionNoDefinidaException("Se requiere matriz triangular cuadrada");
     }
 
@@ -2068,8 +2130,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (esSingular()) throw new MatrizSingularException("La matriz es singular");
         BigDecimal escala = normaUno().multiply(normaInfinito(), mathContext);
         M x = adjuntaHermitica().dividirPorEscalar(escala);
-        M dosI = identidadInterna(filas).productoEscalar(BigDecimal.TWO);
-        M id = identidadInterna(filas);
+        M dosI = identidadInterna(filas()).productoEscalar(BigDecimal.TWO);
+        M id = identidadInterna(filas());
         for (int it = 0; it < maxIteraciones; it++) {
             x = x.producto(dosI.resta(producto(x)));
             if (producto(x).distanciaFrobenius(id).compareTo(tol) <= 0) return x;
@@ -2082,10 +2144,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         Objects.requireNonNull(u, "El vector u no puede ser null");
         Objects.requireNonNull(v, "El vector v no puede ser null");
-        if (u.length != filas || v.length != filas)
-            throw new DimensionMatrizException("Los vectores deben tener longitud " + filas);
-        BigComplex[][] uCol = new BigComplex[filas][1], vCol = new BigComplex[filas][1];
-        for (int i = 0; i < filas; i++) {
+        if (u.length != filas() || v.length != filas())
+            throw new DimensionMatrizException("Los vectores deben tener longitud " + filas());
+        BigComplex[][] uCol = new BigComplex[filas()][1], vCol = new BigComplex[filas()][1];
+        for (int i = 0; i < filas(); i++) {
             uCol[i][0] = Objects.requireNonNull(u[i]);
             vCol[i][0] = Objects.requireNonNull(v[i]);
         }
@@ -2101,9 +2163,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M inversaPorBloques(int corte) {
         exigirCuadrada();
-        if (corte <= 0 || corte >= filas) throw new DimensionMatrizException("Corte de bloque inválido");
-        M a = submatriz(0, corte, 0, corte), b = submatriz(0, corte, corte, columnas);
-        M c = submatriz(corte, filas, 0, corte), d = submatriz(corte, filas, corte, columnas);
+        if (corte <= 0 || corte >= filas()) throw new DimensionMatrizException("Corte de bloque inválido");
+        M a = submatriz(0, corte, 0, corte), b = submatriz(0, corte, corte, columnas());
+        M c = submatriz(corte, filas(), 0, corte), d = submatriz(corte, filas(), corte, columnas());
         M ai = a.inversa(), s = d.resta(c.producto(ai).producto(b)), si = s.inversa();
         M x11 = ai.suma(ai.producto(b).producto(si).producto(c).producto(ai));
         M x12 = ai.producto(b).producto(si).opuesta();
@@ -2113,8 +2175,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M inversaPorBloques() {
         exigirCuadrada();
-        if (filas == 1) return inversaDiagonal();
-        return inversaPorBloques(filas / 2);
+        if (filas() == 1) return inversaDiagonal();
+        return inversaPorBloques(filas() / 2);
     }
 
     /**
@@ -2129,13 +2191,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         BigDecimal lambda = BigDecimal.ONE.scaleByPowerOfTen(-Math.max(4, mathContext.getPrecision() / 3));
         M gram = ah.producto(this);
         for (int intento = 0; intento < 8; intento++) {
-            M reg = gram.suma(identidadInterna(columnas).productoEscalar(lambda));
+            M reg = gram.suma(identidadInterna(columnas()).productoEscalar(lambda));
             M pinv = reg.inversa().producto(ah);
             if (verificarPseudoinversa(pinv, tolerancia.multiply(BigDecimal.valueOf(100), mathContext))) return pinv;
             lambda = lambda.divide(BigDecimal.TEN, mathContext);
         }
         // Límite exacto útil para la matriz nula.
-        if (esNula()) return crear(nuevosDatos(columnas, filas, ZERO), mathContext, tolerancia);
+        if (esNula()) return crear(nuevosDatos(columnas(), filas(), ZERO), mathContext, tolerancia);
         throw new OperacionNoDefinidaException("La precisión actual no certifica la pseudoinversa de rango deficiente");
     }
 
@@ -2150,7 +2212,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         mismaPolitica(c);
         M bm = comoEste(b);
         bm.exigirCuadrada();
-        if (c.filas() != filas || c.columnas() != bm.columnas())
+        if (c.filas() != filas() || c.columnas() != bm.columnas())
             throw new DimensionMatrizException("Dimensiones incompatibles en A·X·B = C");
         return inversa().producto(c).producto(bm.inversa());
     }
@@ -2162,8 +2224,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         mismaPolitica(b);
         if (!esTriangularInferior()) throw new OperacionNoDefinidaException("La sustitución hacia adelante exige matriz triangular inferior");
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
-        int n = filas, cols = b.columnas();
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas(), cols = b.columnas();
         BigComplex[][] x = new BigComplex[n][cols];
         for (int i = 0; i < n; i++) {
             BigComplex diag = get(i, i);
@@ -2182,8 +2244,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         mismaPolitica(b);
         if (!esTriangularSuperior()) throw new OperacionNoDefinidaException("La sustitución hacia atrás exige matriz triangular superior");
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
-        int n = filas, cols = b.columnas();
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas(), cols = b.columnas();
         BigComplex[][] x = new BigComplex[n][cols];
         for (int i = n - 1; i >= 0; i--) {
             BigComplex diag = get(i, i);
@@ -2199,9 +2261,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M resolver(BigComplex[] b) {
         Objects.requireNonNull(b);
-        if (b.length != filas) throw new DimensionMatrizException("Término independiente incompatible");
-        BigComplex[][] d = new BigComplex[filas][1];
-        for (int i = 0; i < filas; i++) d[i][0] = Objects.requireNonNull(b[i]);
+        if (b.length != filas()) throw new DimensionMatrizException("Término independiente incompatible");
+        BigComplex[][] d = new BigComplex[filas()][1];
+        for (int i = 0; i < filas(); i++) d[i][0] = Objects.requireNonNull(b[i]);
         return resolver(crear(d, mathContext, tolerancia));
     }
 
@@ -2216,8 +2278,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M resolverPorGauss(MatrizCompleja b) {
         exigirCuadrada();
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
-        int n = filas, m = b.columnas();
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas(), m = b.columnas();
         BigComplex[][] aug = new BigComplex[n][n + m];
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) aug[i][j] = get(i, j);
@@ -2253,8 +2315,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M resolverPorGaussJordan(MatrizCompleja b) {
         exigirCuadrada();
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
-        int n = filas, m = b.columnas();
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas(), m = b.columnas();
         BigComplex[][] aug = new BigComplex[n][n + m];
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) aug[i][j] = get(i, j);
@@ -2285,7 +2347,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M resolverPorLU(MatrizCompleja b) {
         exigirCuadrada();
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         ResultadoLU<M> lu = descomposicionLUP();
         M y = lu.l().sustitucionAdelante(lu.p().producto(b));
         return lu.u().sustitucionAtras(y);
@@ -2296,7 +2358,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Resolución de sistemas hermíticos definidos positivos mediante Cholesky (L·y=b, L*·x=y). */
     public final M resolverPorCholesky(MatrizCompleja b) {
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         ResultadoLU<M> ch = descomposicionCholesky();
         M y = ch.l().sustitucionAdelante(b);
         return ch.u().sustitucionAtras(y);
@@ -2307,8 +2369,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         mismaPolitica(b);
         if (!esTridiagonal()) throw new OperacionNoDefinidaException("El algoritmo de Thomas exige matriz tridiagonal");
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
-        int n = filas, m = b.columnas();
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
+        int n = filas(), m = b.columnas();
         if (n == 1) {
             if (cero(get(0, 0))) throw new MatrizSingularException("Pivote nulo en Thomas");
             return comoEste(b).dividirPorEscalar(get(0, 0));
@@ -2342,13 +2404,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M resolverPorCramer(MatrizCompleja b) {
         exigirCuadrada();
         mismaPolitica(b);
-        if (b.columnas() != 1 || b.filas() != filas) throw new DimensionMatrizException("Cramer exige un vector columna");
+        if (b.columnas() != 1 || b.filas() != filas()) throw new DimensionMatrizException("Cramer exige un vector columna");
         BigComplex det = determinante();
         if (cero(det)) throw new MatrizSingularException("Cramer exige determinante no nulo");
-        BigComplex[][] x = new BigComplex[filas][1];
-        for (int j = 0; j < columnas; j++) {
+        BigComplex[][] x = new BigComplex[filas()][1];
+        for (int j = 0; j < columnas(); j++) {
             BigComplex[][] reemplazo = copiaDatos();
-            for (int i = 0; i < filas; i++) reemplazo[i][j] = b.get(i, 0);
+            for (int i = 0; i < filas(); i++) reemplazo[i][j] = b.get(i, 0);
             x[j][0] = crear(reemplazo, mathContext, tolerancia).determinante().divide(det, mathContext);
         }
         return crear(x, mathContext, tolerancia);
@@ -2356,31 +2418,31 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoSistema<M> discutirSistema(MatrizCompleja b) {
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         M bm = comoEste(b);
         M ampliada = concatenarHorizontal(b);
         int rangoA = rango(), rangoAug = ampliada.rango();
         if (rangoA != rangoAug)
-            return new ResultadoSistema<>(TipoSolucion.NINGUNA, crear(nuevosDatos(columnas, b.columnas(), ZERO),
+            return new ResultadoSistema<>(TipoSolucion.NINGUNA, crear(nuevosDatos(columnas(), b.columnas(), ZERO),
                     mathContext, tolerancia), List.of(), BigDecimal.ZERO);
         M particular;
-        if (rangoA == columnas) {
+        if (rangoA == columnas()) {
             particular = esCuadrada() ? inversa().producto(b) : pseudoinversaMoorePenrose().producto(b);
         } else {
             M rr = ampliada.rref();
-            BigComplex[][] x = nuevosDatos(columnas, b.columnas(), ZERO);
+            BigComplex[][] x = nuevosDatos(columnas(), b.columnas(), ZERO);
             List<Integer> piv = formaEscalonadaConDetalles().columnasPivote();
             for (int p = 0; p < piv.size(); p++)
-                for (int j = 0; j < b.columnas(); j++) x[piv.get(p)][j] = rr.get(p, columnas + j);
+                for (int j = 0; j < b.columnas(); j++) x[piv.get(p)][j] = rr.get(p, columnas() + j);
             particular = crear(x, mathContext, tolerancia);
         }
-        TipoSolucion tipo = rangoA == columnas ? TipoSolucion.UNICA : TipoSolucion.INFINITAS;
+        TipoSolucion tipo = rangoA == columnas() ? TipoSolucion.UNICA : TipoSolucion.INFINITAS;
         return new ResultadoSistema<>(tipo, particular, baseNucleo(), residuoAXmenosB(particular, bm));
     }
 
     public final M resolverHomogeneo() {
         List<M> base = baseNucleo();
-        if (base.isEmpty()) return crear(nuevosDatos(columnas, 1, ZERO), mathContext, tolerancia);
+        if (base.isEmpty()) return crear(nuevosDatos(columnas(), 1, ZERO), mathContext, tolerancia);
         return ensamblarColumnas(base);
     }
 
@@ -2389,19 +2451,19 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final List<M> baseSolucionesHomogeneas() { return baseNucleo(); }
     public final M minimosCuadrados(MatrizCompleja b) {
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         return pseudoinversaMoorePenrose().producto(b);
     }
     public final M minimosCuadradosQR(MatrizCompleja b) {
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         ResultadoQR<M> qr = descomposicionQRHouseholder();
         return qr.r().sustitucionAtras(qr.q().adjuntaHermitica().producto(b));
     }
     /** Mínimos cuadrados de norma mínima mediante SVD: x = V · Σ⁺ · U* · b. */
     public final M minimosCuadradosSVD(MatrizCompleja b) {
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         ResultadoSVD<M> svd = descomposicionSVD();
         int k = svd.sigma().filas();
         BigDecimal umbral = tolerancia.multiply(BigDecimal.valueOf(100), mathContext);
@@ -2415,7 +2477,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M ecuacionesNormales(MatrizCompleja b) {
         mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         return adjuntaHermitica().producto(this).resolver(adjuntaHermitica().producto(b));
     }
     public final M resolverConPseudoinversa(MatrizCompleja b) { return minimosCuadrados(b); }
@@ -2443,7 +2505,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         List<Integer> libres = rr.variablesLibres();
         List<M> base = new ArrayList<>();
         for (int libre : libres) {
-            BigComplex[][] v = nuevosDatos(columnas, 1, ZERO);
+            BigComplex[][] v = nuevosDatos(columnas(), 1, ZERO);
             v[libre][0] = ONE;
             for (int i = 0; i < piv.size(); i++) v[piv.get(i)][0] = rr.get(i, libre).negate();
             base.add(crear(v, mathContext, tolerancia));
@@ -2458,11 +2520,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final List<M> nucleoIzquierdo() { return baseNucleoIzquierdo(); }
     public final M columnasLinealmenteIndependientes() { return ensamblarColumnas(baseEspacioColumna()); }
     public final M filasLinealmenteIndependientes() { return ensamblarFilas(baseEspacioFila()); }
-    public final boolean sonColumnasLinealmenteIndependientes() { return rango() == columnas; }
-    public final boolean sonFilasLinealmenteIndependientes() { return rango() == filas; }
+    public final boolean sonColumnasLinealmenteIndependientes() { return rango() == columnas(); }
+    public final boolean sonFilasLinealmenteIndependientes() { return rango() == filas(); }
     public final List<M> dependenciaLinealColumnas() { return baseNucleo(); }
     public final List<M> dependenciaLinealFilas() { return baseNucleoIzquierdo(); }
-    public final boolean verificarTeoremaRangoNulidad() { return rango() + nulidad() == columnas; }
+    public final boolean verificarTeoremaRangoNulidad() { return rango() + nulidad() == columnas(); }
 
     private M ensamblarColumnas(List<M> columnasEntrada) {
         if (columnasEntrada.isEmpty()) throw new DimensionMatrizException("No hay columnas");
@@ -2481,7 +2543,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final BigComplex traza() {
         exigirCuadrada();
         BigComplex s = ZERO;
-        for (int i = 0; i < filas; i++) s = s.add(get(i, i), mathContext);
+        for (int i = 0; i < filas(); i++) s = s.add(get(i, i), mathContext);
         return r(s);
     }
 
@@ -2489,16 +2551,16 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final BigComplex trazaDePotencia(BigInteger exponente) { return potencia(exponente).traza(); }
     public final BigDecimal normaFrobenius() {
         BigDecimal s = BigDecimal.ZERO;
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++)
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++)
             s = s.add(get(i, j).absSquare(mathContext), mathContext);
         return s.sqrt(mathContext);
     }
 
     public final BigDecimal normaUno() {
         BigDecimal max = BigDecimal.ZERO;
-        for (int j = 0; j < columnas; j++) {
+        for (int j = 0; j < columnas(); j++) {
             BigDecimal s = BigDecimal.ZERO;
-            for (int i = 0; i < filas; i++) s = s.add(get(i, j).abs(mathContext), mathContext);
+            for (int i = 0; i < filas(); i++) s = s.add(get(i, j).abs(mathContext), mathContext);
             max = max.max(s);
         }
         return max;
@@ -2506,9 +2568,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigDecimal normaInfinito() {
         BigDecimal max = BigDecimal.ZERO;
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             BigDecimal s = BigDecimal.ZERO;
-            for (int j = 0; j < columnas; j++) s = s.add(get(i, j).abs(mathContext), mathContext);
+            for (int j = 0; j < columnas(); j++) s = s.add(get(i, j).abs(mathContext), mathContext);
             max = max.max(s);
         }
         return max;
@@ -2516,7 +2578,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigDecimal normaMaximo() {
         BigDecimal max = BigDecimal.ZERO;
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) max = max.max(get(i, j).abs(mathContext));
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) max = max.max(get(i, j).abs(mathContext));
         return max;
     }
 
@@ -2532,7 +2594,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final BigDecimal normaNuclear() {
         if (esNula()) return BigDecimal.ZERO;
         ResultadoSVD<M> svd = descomposicionSVD();
-        int k = Math.min(filas, columnas);
+        int k = Math.min(filas(), columnas());
         BigDecimal suma = BigDecimal.ZERO;
         for (int i = 0; i < k; i++) suma = suma.add(svd.sigma().get(i, i).re.max(BigDecimal.ZERO), mathContext);
         return suma;
@@ -2565,7 +2627,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoLU<M> descomposicionLUP() {
         exigirCuadrada();
-        int n = filas;
+        int n = filas();
         BigComplex[][] u = copiaDatos();
         BigComplex[][] l = nuevosDatos(n, n, ZERO);
         BigComplex[][] p = nuevosDatos(n, n, ZERO);
@@ -2598,12 +2660,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoLU<M> descomposicionLDU() {
         ResultadoLU<M> lu = descomposicionLUP();
-        BigComplex[][] d = nuevosDatos(filas, filas, ZERO);
+        BigComplex[][] d = nuevosDatos(filas(), filas(), ZERO);
         BigComplex[][] un = lu.u().getMatriz();
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             d[i][i] = un[i][i];
             if (cero(un[i][i])) throw new MatrizSingularException("LDU requiere diagonal de U no nula");
-            for (int j = i; j < filas; j++) un[i][j] = un[i][j].divide(d[i][i], mathContext);
+            for (int j = i; j < filas(); j++) un[i][j] = un[i][j].divide(d[i][i], mathContext);
         }
         M dm = crear(d, mathContext, tolerancia), um = crear(un, mathContext, tolerancia);
         return new ResultadoLU<>(lu.l(), dm, um, lu.signo(),
@@ -2615,7 +2677,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     /** Factorización QR reducida mediante reflexiones complejas de Householder. */
     public final ResultadoQR<M> descomposicionQRHouseholder() {
-        int m = filas, n = columnas, kmax = Math.min(m, n);
+        int m = filas(), n = columnas(), kmax = Math.min(m, n);
         BigComplex[][] rr = copiaDatos();
         BigComplex[][] qFull = nuevosDatos(m, m, ZERO);
         for (int i = 0; i < m; i++) qFull[i][i] = ONE;
@@ -2666,7 +2728,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     /** Factorización QR reducida mediante rotaciones unitarias complejas de Givens. */
     public final ResultadoQR<M> descomposicionQRGivens() {
-        int m = filas, n = columnas, kmax = Math.min(m, n);
+        int m = filas(), n = columnas(), kmax = Math.min(m, n);
         BigComplex[][] rr = copiaDatos();
         BigComplex[][] qFull = nuevosDatos(m, m, ZERO);
         for (int i = 0; i < m; i++) qFull[i][i] = ONE;
@@ -2703,7 +2765,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     private ResultadoQR<M> qr(boolean modificado) {
-        int m = filas, n = columnas, kmax = Math.min(m, n);
+        int m = filas(), n = columnas(), kmax = Math.min(m, n);
         BigComplex[][] q = nuevosDatos(m, kmax, ZERO);
         BigComplex[][] rr = nuevosDatos(kmax, n, ZERO);
         BigComplex[][] v = copiaDatos();
@@ -2744,7 +2806,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Devuelve L en los campos l y u para conservar una interfaz uniforme. */
     public final ResultadoLU<M> descomposicionCholesky() {
         if (!esHermitica()) throw new MatrizNoHermiticaException("Cholesky exige matriz hermítica");
-        int n = filas;
+        int n = filas();
         BigComplex[][] l = nuevosDatos(n, n, ZERO);
         for (int i = 0; i < n; i++) {
             for (int j = 0; j <= i; j++) {
@@ -2772,7 +2834,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
      */
     public final ResultadoLU<M> descomposicionLDLH() {
         if (!esHermitica()) throw new MatrizNoHermiticaException("LDL^H exige matriz hermítica");
-        int n = filas;
+        int n = filas();
         BigComplex[][] l = nuevosDatos(n, n, ZERO);
         BigComplex[][] d = nuevosDatos(n, n, ZERO);
         for (int i = 0; i < n; i++) l[i][i] = ONE;
@@ -2800,7 +2862,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final ResultadoAutovalor<M> metodoDeLaPotencia(BigDecimal tol, int maxIteraciones) {
         exigirCuadrada(); Complejos.validarTolerancia(tol);
         if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo inválido");
-        BigComplex[][] inicial = nuevosDatos(filas, 1, ONE);
+        BigComplex[][] inicial = nuevosDatos(filas(), 1, ONE);
         M v = crear(inicial, mathContext, tolerancia).normalizarColumnas();
         if (esNula()) return new ResultadoAutovalor<>(ZERO, v, 0, BigDecimal.ZERO, true);
         BigComplex lambda = ZERO;
@@ -2850,15 +2912,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     protected final M diagonalizada() {
-        BigComplex[][] d = nuevosDatos(filas, columnas, ZERO);
-        for (int i = 0; i < Math.min(filas, columnas); i++) d[i][i] = get(i, i);
+        BigComplex[][] d = nuevosDatos(filas(), columnas(), ZERO);
+        for (int i = 0; i < Math.min(filas(), columnas()); i++) d[i][i] = get(i, i);
         return crear(d, mathContext, tolerancia);
     }
 
     public final List<BigComplex> autovalores() {
         M t = algoritmoQRParaAutovalores(tolerancia.multiply(BigDecimal.valueOf(100), mathContext), 1000);
         List<BigComplex> valores = new ArrayList<>();
-        for (int i = 0; i < filas; i++) valores.add(t.get(i, i));
+        for (int i = 0; i < filas(); i++) valores.add(t.get(i, i));
         return List.copyOf(valores);
     }
 
@@ -2866,13 +2928,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M espacioPropio(BigComplex lambda) {
         exigirCuadrada();
-        return resta(identidadInterna(filas).productoEscalar(lambda)).resolverHomogeneo();
+        return resta(identidadInterna(filas()).productoEscalar(lambda)).resolverHomogeneo();
     }
 
     public final List<M> autovectores() {
         List<M> salida = new ArrayList<>();
         for (BigComplex lambda : autovalores()) {
-            List<M> base = resta(identidadInterna(filas).productoEscalar(lambda)).baseNucleo();
+            List<M> base = resta(identidadInterna(filas()).productoEscalar(lambda)).baseNucleo();
             if (!base.isEmpty()) salida.add(base.getFirst());
         }
         return List.copyOf(salida);
@@ -2882,7 +2944,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         List<BigComplex> vals = autovalores();
         List<ResultadoAutovalor<M>> salida = new ArrayList<>();
         for (BigComplex val : vals) {
-            List<M> base = resta(identidadInterna(filas).productoEscalar(val)).baseNucleo();
+            List<M> base = resta(identidadInterna(filas()).productoEscalar(val)).baseNucleo();
             if (!base.isEmpty()) {
                 M v = base.getFirst();
                 salida.add(new ResultadoAutovalor<>(val, v, 0,
@@ -2904,15 +2966,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final int multiplicidadGeometrica(BigComplex lambda) {
         exigirCuadrada();
         Objects.requireNonNull(lambda, "El autovalor no puede ser null");
-        return resta(identidadInterna(filas).productoEscalar(lambda)).nulidad();
+        return resta(identidadInterna(filas()).productoEscalar(lambda)).nulidad();
     }
 
     public final List<M> autovectoresGeneralizados(BigComplex lambda) {
         exigirCuadrada();
         Objects.requireNonNull(lambda, "El autovalor no puede ser null");
         List<M> salida = new ArrayList<>();
-        M n = resta(identidadInterna(filas).productoEscalar(lambda));
-        for (int k = 1; k <= filas; k++) {
+        M n = resta(identidadInterna(filas()).productoEscalar(lambda));
+        for (int k = 1; k <= filas(); k++) {
             for (M v : n.potencia(k).baseNucleo())
                 if (salida.stream().noneMatch(x -> x.aproximadamenteIgual(v, tolerancia))) salida.add(v);
         }
@@ -2947,13 +3009,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final BigComplex[] coeficientesPolinomioCaracteristico() {
         exigirCuadrada();
-        BigComplex[] c = new BigComplex[filas + 1];
+        BigComplex[] c = new BigComplex[filas() + 1];
         c[0] = ONE;
-        M b = identidadInterna(filas);
-        for (int k = 1; k <= filas; k++) {
+        M b = identidadInterna(filas());
+        for (int k = 1; k <= filas(); k++) {
             b = producto(b);
             c[k] = b.traza().divide(BigDecimal.valueOf(k), mathContext).negate();
-            b = b.suma(identidadInterna(filas).productoEscalar(c[k]));
+            b = b.suma(identidadInterna(filas()).productoEscalar(c[k]));
         }
         return c;
     }
@@ -2966,7 +3028,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
      */
     public final BigComplex[] polinomioMinimo() {
         exigirCuadrada();
-        int n = filas;
+        int n = filas();
         List<M> potencias = new ArrayList<>(n + 1);
         potencias.add(identidadInterna(n));
         for (int d = 1; d <= n; d++) {
@@ -2991,9 +3053,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M evaluarPolinomio(BigComplex... coeficientes) {
         exigirCuadrada();
         if (coeficientes == null || coeficientes.length == 0) throw new IllegalArgumentException("Polinomio vacío");
-        M resultado = identidadInterna(filas).productoEscalar(Objects.requireNonNull(coeficientes[0]));
+        M resultado = identidadInterna(filas()).productoEscalar(Objects.requireNonNull(coeficientes[0]));
         for (int i = 1; i < coeficientes.length; i++)
-            resultado = resultado.producto(this).suma(identidadInterna(filas).productoEscalar(Objects.requireNonNull(coeficientes[i])));
+            resultado = resultado.producto(this).suma(identidadInterna(filas()).productoEscalar(Objects.requireNonNull(coeficientes[i])));
         return resultado;
     }
 
@@ -3013,7 +3075,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (exponente.signum() < 0) {
             return inversa().potenciaPorCayleyHamilton(exponente.negate());
         }
-        int n = filas;
+        int n = filas();
         if (exponente.compareTo(BigInteger.valueOf(n)) < 0) return potenciaRapida(exponente);
         BigComplex[] pDesc = coeficientesPolinomioCaracteristico();
         // Representación ascendente del polinomio residuo: r[k] es el coeficiente de x^k
@@ -3070,7 +3132,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (!esCuadrada()) return false;
         int suma = 0;
         for (BigComplex lambda : autovaloresUnicos()) suma += multiplicidadGeometrica(lambda);
-        return suma == filas;
+        return suma == filas();
     }
 
     public final boolean esDiagonalizableOrtogonalmente() { return todosReales() && esSimetrica(); }
@@ -3087,7 +3149,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (!esHermitica()) throw new MatrizNoHermiticaException("Jacobi espectral exige matriz hermítica");
         Complejos.validarTolerancia(tol);
         if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
-        int n = filas;
+        int n = filas();
         BigComplex[][] a = copiaDatos();
         BigComplex[][] v = nuevosDatos(n, n, ZERO);
         for (int i = 0; i < n; i++) v[i][i] = ONE;
@@ -3159,19 +3221,19 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoDiagonalizacion<M> diagonalizacion() {
         if (!esDiagonalizable()) throw new comun.excepciones.NoDiagonalizableException("No hay base completa de autovectores");
-        if (esHermitica()) return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
+        if (esHermitica()) return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas() * filas()));
         List<BigComplex> vals = autovaloresUnicos();
         List<M> vectores = new ArrayList<>();
         List<BigComplex> valsUsados = new ArrayList<>();
         for (BigComplex val : vals) {
-            for (M v : resta(identidadInterna(filas).productoEscalar(val)).baseNucleo()) {
-                if (vectores.size() < filas) { vectores.add(v); valsUsados.add(val); }
+            for (M v : resta(identidadInterna(filas()).productoEscalar(val)).baseNucleo()) {
+                if (vectores.size() < filas()) { vectores.add(v); valsUsados.add(val); }
             }
-            if (vectores.size() == filas) break;
+            if (vectores.size() == filas()) break;
         }
         M p = ensamblarColumnas(vectores);
-        BigComplex[][] dd = nuevosDatos(filas, filas, ZERO);
-        for (int i = 0; i < filas; i++) dd[i][i] = valsUsados.get(i);
+        BigComplex[][] dd = nuevosDatos(filas(), filas(), ZERO);
+        for (int i = 0; i < filas(); i++) dd[i][i] = valsUsados.get(i);
         M d = crear(dd, mathContext, tolerancia), pi = p.inversa();
         BigDecimal error = distanciaFrobenius(p.producto(d).producto(pi));
         return new ResultadoDiagonalizacion<>(p, d, pi, List.copyOf(valsUsados), p, error,
@@ -3181,29 +3243,29 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final ResultadoDiagonalizacion<M> diagonalizacionOrtogonal() {
         if (!esDiagonalizableOrtogonalmente())
             throw new OperacionNoDefinidaException("Solo matrices reales simétricas");
-        return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
+        return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas() * filas()));
     }
 
     public final ResultadoDiagonalizacion<M> diagonalizacionUnitaria() {
         if (!esNormal()) throw new comun.excepciones.MatrizNoNormalException("Se requiere matriz normal");
-        if (esHermitica()) return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
+        if (esHermitica()) return diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas() * filas()));
         List<BigComplex> vals = autovaloresUnicos();
         List<M> vectores = new ArrayList<>();
         List<BigComplex> valsUsados = new ArrayList<>();
         for (BigComplex val : vals) {
-            List<M> base = resta(identidadInterna(filas).productoEscalar(val)).baseNucleo();
+            List<M> base = resta(identidadInterna(filas()).productoEscalar(val)).baseNucleo();
             if (!base.isEmpty()) {
                 M orto = ensamblarColumnas(base).gramSchmidtModificado();
-                for (int c = 0; c < orto.columnas() && vectores.size() < filas; c++) {
+                for (int c = 0; c < orto.columnas() && vectores.size() < filas(); c++) {
                     vectores.add(orto.extraerColumnas(c));
                     valsUsados.add(val);
                 }
             }
-            if (vectores.size() == filas) break;
+            if (vectores.size() == filas()) break;
         }
         M p = ensamblarColumnas(vectores);
-        BigComplex[][] dd = nuevosDatos(filas, filas, ZERO);
-        for (int i = 0; i < filas; i++) dd[i][i] = valsUsados.get(i);
+        BigComplex[][] dd = nuevosDatos(filas(), filas(), ZERO);
+        for (int i = 0; i < filas(); i++) dd[i][i] = valsUsados.get(i);
         M d = crear(dd, mathContext, tolerancia), pi = p.adjuntaHermitica();
         BigDecimal error = distanciaFrobenius(p.producto(d).producto(pi));
         return new ResultadoDiagonalizacion<>(p, d, pi, List.copyOf(valsUsados), p, error,
@@ -3277,7 +3339,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Verifica definitud positiva directamente por el signo de todos los autovalores hermíticos. */
     public final boolean criterioAutovaloresDefinitud() {
         if (!esHermitica()) return false;
-        ResultadoDiagonalizacion<M> eig = diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas * filas));
+        ResultadoDiagonalizacion<M> eig = diagonalizacionJacobi(tolerancia, Math.max(200, 30 * filas() * filas()));
         for (BigComplex v : eig.autovalores()) {
             if (!cero(BigComplex.valueOf(v.im)) || v.re.compareTo(tolerancia) <= 0) return false;
         }
@@ -3293,10 +3355,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M normalizarFilas() {
         BigComplex[][] d = copiaDatos();
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             BigDecimal n = normaVector(d[i]);
             if (n.compareTo(tolerancia) <= 0) throw new DivisionPorCeroException("Fila nula");
-            for (int j = 0; j < columnas; j++) d[i][j] = d[i][j].divide(n, mathContext);
+            for (int j = 0; j < columnas(); j++) d[i][j] = d[i][j].divide(n, mathContext);
         }
         return crear(d, mathContext, tolerancia);
     }
@@ -3343,61 +3405,61 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M matrizProyeccionPorPseudoinversa() { return producto(pseudoinversaMoorePenrose()); }
     public final M proyectorComplementario() {
-        return identidadInterna(filas).resta(matrizProyeccionPorPseudoinversa());
+        return identidadInterna(filas()).resta(matrizProyeccionPorPseudoinversa());
     }
 
     public final ResultadoSVD<M> descomposicionSVD() {
         // SVD reducida mediante diagonalización unitaria de Jacobi sobre A*A y completado ortonormal de U.
         M gram = adjuntaHermitica().producto(this);
-        ResultadoDiagonalizacion<M> eig = gram.diagonalizacionJacobi(tolerancia, Math.max(250, 30 * columnas * columnas));
-        List<Integer> orden = new ArrayList<>(columnas);
-        for (int i = 0; i < columnas; i++) orden.add(i);
+        ResultadoDiagonalizacion<M> eig = gram.diagonalizacionJacobi(tolerancia, Math.max(250, 30 * columnas() * columnas()));
+        List<Integer> orden = new ArrayList<>(columnas());
+        for (int i = 0; i < columnas(); i++) orden.add(i);
         orden.sort((i, j) -> eig.d().get(j, j).re.compareTo(eig.d().get(i, i).re));
-        int k = Math.min(filas, columnas);
-        BigComplex[][] v = new BigComplex[columnas][k];
+        int k = Math.min(filas(), columnas());
+        BigComplex[][] v = new BigComplex[columnas()][k];
         BigComplex[][] sigma = nuevosDatos(k, k, ZERO);
         for (int c = 0; c < k; c++) {
             int src = orden.get(c);
-            for (int i = 0; i < columnas; i++) v[i][c] = eig.p().get(i, src);
+            for (int i = 0; i < columnas(); i++) v[i][c] = eig.p().get(i, src);
             BigDecimal ev = eig.d().get(src, src).re.max(BigDecimal.ZERO);
             sigma[c][c] = BigComplex.valueOf(ev.sqrt(mathContext));
         }
         M vm = crear(v, mathContext, tolerancia), sm = crear(sigma, mathContext, tolerancia);
-        BigComplex[][] u = nuevosDatos(filas, k, ZERO);
+        BigComplex[][] u = nuevosDatos(filas(), k, ZERO);
         M av = producto(vm);
         BigDecimal umbralSigma = tolerancia.multiply(BigDecimal.valueOf(10), mathContext);
         int columnasValidas = 0;
         for (int c = 0; c < k; c++) {
             BigDecimal sc = sm.get(c, c).re;
             if (sc.compareTo(umbralSigma) > 0) {
-                BigComplex[] col = new BigComplex[filas];
-                for (int i = 0; i < filas; i++) col[i] = av.get(i, c).divide(sc, mathContext);
+                BigComplex[] col = new BigComplex[filas()];
+                for (int i = 0; i < filas(); i++) col[i] = av.get(i, c).divide(sc, mathContext);
                 // Reortogonalizar frente a columnas previas de U
                 for (int prev = 0; prev < columnasValidas; prev++) {
                     BigComplex dot = ZERO;
-                    for (int i = 0; i < filas; i++) dot = dot.add(u[i][prev].conjugate().multiply(col[i], mathContext), mathContext);
-                    for (int i = 0; i < filas; i++) col[i] = r(col[i].subtract(u[i][prev].multiply(dot, mathContext), mathContext));
+                    for (int i = 0; i < filas(); i++) dot = dot.add(u[i][prev].conjugate().multiply(col[i], mathContext), mathContext);
+                    for (int i = 0; i < filas(); i++) col[i] = r(col[i].subtract(u[i][prev].multiply(dot, mathContext), mathContext));
                 }
                 BigDecimal nCol = normaVector(col);
                 if (nCol.compareTo(tolerancia) > 0) {
-                    for (int i = 0; i < filas; i++) u[i][c] = r(col[i].divide(nCol, mathContext));
+                    for (int i = 0; i < filas(); i++) u[i][c] = r(col[i].divide(nCol, mathContext));
                     columnasValidas = c + 1;
                     continue;
                 }
             }
             // Completado ortonormal de Gram-Schmidt para valores singulares nulos
-            for (int cand = 0; cand < filas; cand++) {
-                BigComplex[] e = new BigComplex[filas];
+            for (int cand = 0; cand < filas(); cand++) {
+                BigComplex[] e = new BigComplex[filas()];
                 Arrays.fill(e, ZERO);
                 e[cand] = ONE;
                 for (int prev = 0; prev < c; prev++) {
                     BigComplex dot = ZERO;
-                    for (int i = 0; i < filas; i++) dot = dot.add(u[i][prev].conjugate().multiply(e[i], mathContext), mathContext);
-                    for (int i = 0; i < filas; i++) e[i] = r(e[i].subtract(u[i][prev].multiply(dot, mathContext), mathContext));
+                    for (int i = 0; i < filas(); i++) dot = dot.add(u[i][prev].conjugate().multiply(e[i], mathContext), mathContext);
+                    for (int i = 0; i < filas(); i++) e[i] = r(e[i].subtract(u[i][prev].multiply(dot, mathContext), mathContext));
                 }
                 BigDecimal nCand = normaVector(e);
                 if (nCand.compareTo(new BigDecimal("1E-6")) > 0) {
-                    for (int i = 0; i < filas; i++) u[i][c] = r(e[i].divide(nCand, mathContext));
+                    for (int i = 0; i < filas(); i++) u[i][c] = r(e[i].divide(nCand, mathContext));
                     break;
                 }
             }
@@ -3409,11 +3471,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoSVD<M> svdReducida() { return descomposicionSVD(); }
     public final ResultadoSVD<M> svdTruncada(int rango) {
-        if (rango <= 0 || rango > Math.min(filas, columnas)) throw new DimensionMatrizException("Rango truncado inválido");
+        if (rango <= 0 || rango > Math.min(filas(), columnas())) throw new DimensionMatrizException("Rango truncado inválido");
         ResultadoSVD<M> s = descomposicionSVD();
-        M u = s.u().submatriz(0, filas, 0, rango);
+        M u = s.u().submatriz(0, filas(), 0, rango);
         M sigma = s.sigma().submatriz(0, rango, 0, rango);
-        M v = s.v().submatriz(0, columnas, 0, rango);
+        M v = s.v().submatriz(0, columnas(), 0, rango);
         return new ResultadoSVD<>(u, sigma, v, distanciaFrobenius(u.producto(sigma).producto(v.adjuntaHermitica())));
     }
     public final M aproximacionRangoBajo(int rango) {
@@ -3435,7 +3497,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoQR<M> descomposicionSchur() {
         exigirCuadrada();
-        M t = comoEste(this), qTotal = identidadInterna(filas);
+        M t = comoEste(this), qTotal = identidadInterna(filas());
         for (int i = 0; i < 500; i++) {
             ResultadoQR<M> qr = t.descomposicionQRHouseholder();
             t = qr.r().producto(qr.q());
@@ -3443,14 +3505,14 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
             if (t.resta(t.triangularSuperior()).normaFrobenius().compareTo(tolerancia.multiply(BigDecimal.valueOf(100))) <= 0) break;
         }
         return new ResultadoQR<>(qTotal, t, distanciaFrobenius(qTotal.producto(t).producto(qTotal.adjuntaHermitica())),
-                qTotal.adjuntaHermitica().producto(qTotal).distanciaFrobenius(identidadInterna(filas)));
+                qTotal.adjuntaHermitica().producto(qTotal).distanciaFrobenius(identidadInterna(filas())));
     }
     public final ResultadoQR<M> descomposicionSchurCompleja() { return descomposicionSchur(); }
 
     /** Reducción unitaria de semejanza a forma de Hessenberg superior mediante reflexiones de Householder. */
     public final M reduccionHessenberg() {
         exigirCuadrada();
-        int n = filas;
+        int n = filas();
         BigComplex[][] h = copiaDatos();
         for (int k = 0; k < n - 2; k++) {
             int len = n - k - 1;
@@ -3487,7 +3549,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     /** Bidiagonalización de Golub-Kahan mediante reflexiones de Householder bilaterales (U* A V = B). */
     public final M bidiagonalizacion() {
-        int m = filas, n = columnas, kmax = Math.min(m, n);
+        int m = filas(), n = columnas(), kmax = Math.min(m, n);
         BigComplex[][] b = copiaDatos();
         for (int k = 0; k < kmax; k++) {
             // Reflector izquierdo para anular b[k+1..m-1][k]
@@ -3547,7 +3609,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return new ResultadoQR<>(c, f, distanciaFrobenius(c.producto(f)), BigDecimal.ZERO);
     }
     public final ResultadoQR<M> factorizacionCUR(int rango) {
-        if (rango <= 0 || rango > Math.min(filas, columnas)) throw new DimensionMatrizException("Rango CUR inválido");
+        if (rango <= 0 || rango > Math.min(filas(), columnas())) throw new DimensionMatrizException("Rango CUR inválido");
         int[] idx = new int[rango];
         for (int i = 0; i < rango; i++) idx[i] = i;
         M c = extraerColumnas(idx), r = extraerFilas(idx);
@@ -3556,11 +3618,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final ResultadoQR<M> factorizacionNoNegativa(int rango, int iteraciones) {
         if (!todosReales() || !esNoNegativa()) throw new OperacionNoDefinidaException("NMF exige matriz real no negativa");
-        if (rango <= 0 || rango > Math.min(filas, columnas) || iteraciones <= 0) throw new DimensionMatrizException("Parámetros NMF inválidos");
+        if (rango <= 0 || rango > Math.min(filas(), columnas()) || iteraciones <= 0) throw new DimensionMatrizException("Parámetros NMF inválidos");
         Random random = new Random(31);
-        BigComplex[][] w0 = new BigComplex[filas][rango], h0 = new BigComplex[rango][columnas];
-        for (int i = 0; i < filas; i++) for (int k = 0; k < rango; k++) w0[i][k] = Complejos.de(0.1 + random.nextDouble());
-        for (int k = 0; k < rango; k++) for (int j = 0; j < columnas; j++) h0[k][j] = Complejos.de(0.1 + random.nextDouble());
+        BigComplex[][] w0 = new BigComplex[filas()][rango], h0 = new BigComplex[rango][columnas()];
+        for (int i = 0; i < filas(); i++) for (int k = 0; k < rango; k++) w0[i][k] = Complejos.de(0.1 + random.nextDouble());
+        for (int k = 0; k < rango; k++) for (int j = 0; j < columnas(); j++) h0[k][j] = Complejos.de(0.1 + random.nextDouble());
         M w = crear(w0, mathContext, tolerancia), h = crear(h0, mathContext, tolerancia);
         BigDecimal eps = new BigDecimal("1E-30");
         for (int it = 0; it < iteraciones; it++) {
@@ -3581,7 +3643,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         Complejos.validarTolerancia(tol);
         if (maxTerminos <= 0) throw new IllegalArgumentException("Máximo de términos no positivo");
-        M suma = identidadInterna(filas), termino = identidadInterna(filas);
+        M suma = identidadInterna(filas()), termino = identidadInterna(filas());
         for (int k = 1; k <= maxTerminos; k++) {
             termino = termino.producto(this).dividirPorEscalar(BigDecimal.valueOf(k));
             suma = suma.suma(termino);
@@ -3612,7 +3674,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
             b[k] = b[k - 1].multiply(BigDecimal.valueOf(p - k + 1L), mathContext)
                     .divide(BigDecimal.valueOf((long) (2 * p - k + 1) * k), mathContext);
         }
-        M id = identidadInterna(filas);
+        M id = identidadInterna(filas());
         M a2 = a.producto(a);
         M par = id.productoEscalar(b[0]);
         M impar = id.productoEscalar(b[1]);
@@ -3639,9 +3701,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M derivadaFrechetExponencial(MatrizCompleja direccion) {
         exigirCuadrada();
         mismasDimensiones(direccion);
-        M cero = crear(nuevosDatos(filas, filas, ZERO), mathContext, tolerancia);
+        M cero = crear(nuevosDatos(filas(), filas(), ZERO), mathContext, tolerancia);
         M bloque = ensamblarBloques(new MatrizCompleja[][]{{this, direccion}, {cero, this}});
-        return bloque.exponencialPorPade().submatriz(0, filas, filas, 2 * filas);
+        return bloque.exponencialPorPade().submatriz(0, filas(), filas(), 2 * filas());
     }
 
     /**
@@ -3658,7 +3720,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
             }
         }
         M actual = comoEste(this);
-        M id = identidadInterna(filas);
+        M id = identidadInterna(filas());
         int s = 0;
         BigDecimal mitad = new BigDecimal("0.5");
         while (actual.resta(id).normaUno().compareTo(mitad) >= 0 && s < 30) {
@@ -3692,7 +3754,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (esDiagonal()) return mapPosicional((i, j, z) -> i == j
                 ? BigComplexMath.root(z, BigComplex.valueOf(kk), mathContext) : ZERO);
         if (esSingular()) throw new OperacionNoDefinidaException("La raíz principal iterativa requiere matriz invertible");
-        M x = identidadInterna(filas);
+        M x = identidadInterna(filas());
         BigInteger kMenos1Int = k.subtract(BigInteger.ONE);
         BigDecimal km1 = new BigDecimal(kMenos1Int);
         for (int it = 0; it < 200; it++) {
@@ -3709,7 +3771,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M cosenoHiperbolico() { return serieTrigonometrica(false, true); }
     private M serieTrigonometrica(boolean impar, boolean hiperbolica) {
         exigirCuadrada();
-        M suma = impar ? comoEste(this) : identidadInterna(filas);
+        M suma = impar ? comoEste(this) : identidadInterna(filas());
         M termino = comoEste(suma);
         int inicio = impar ? 1 : 0;
         M a2 = producto(this);
@@ -3764,15 +3826,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoIterativo<M> resolverJacobi(MatrizCompleja b, BigDecimal tol, int maxIteraciones) {
         exigirSistemaIterativo(b, tol, maxIteraciones);
-        M bm = comoEste(b), x = crear(nuevosDatos(columnas, b.columnas(), ZERO), mathContext, tolerancia);
+        M bm = comoEste(b), x = crear(nuevosDatos(columnas(), b.columnas(), ZERO), mathContext, tolerancia);
         BigDecimal residuo = residuoAXmenosB(x, bm);
         for (int it = 1; it <= maxIteraciones; it++) {
-            BigComplex[][] siguiente = nuevosDatos(columnas, b.columnas(), ZERO);
-            for (int i = 0; i < filas; i++) {
+            BigComplex[][] siguiente = nuevosDatos(columnas(), b.columnas(), ZERO);
+            for (int i = 0; i < filas(); i++) {
                 if (cero(get(i, i))) throw new DivisionPorCeroException("Jacobi requiere diagonal no nula");
                 for (int c = 0; c < b.columnas(); c++) {
                     BigComplex s = bm.get(i, c);
-                    for (int j = 0; j < columnas; j++) if (j != i)
+                    for (int j = 0; j < columnas(); j++) if (j != i)
                         s = s.subtract(get(i, j).multiply(x.get(j, c), mathContext), mathContext);
                     siguiente[i][c] = s.divide(get(i, i), mathContext);
                 }
@@ -3794,14 +3856,14 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         if (omega == null || omega.signum() <= 0 || omega.compareTo(BigDecimal.TWO) >= 0)
             throw new IllegalArgumentException("SOR exige 0 < omega < 2");
         M bm = comoEste(b);
-        BigComplex[][] xd = nuevosDatos(columnas, b.columnas(), ZERO);
+        BigComplex[][] xd = nuevosDatos(columnas(), b.columnas(), ZERO);
         BigDecimal residuo = new BigDecimal("1E100");
         for (int it = 1; it <= maxIteraciones; it++) {
-            for (int i = 0; i < filas; i++) {
+            for (int i = 0; i < filas(); i++) {
                 if (cero(get(i, i))) throw new DivisionPorCeroException("SOR requiere diagonal no nula");
                 for (int c = 0; c < b.columnas(); c++) {
                     BigComplex s = bm.get(i, c);
-                    for (int j = 0; j < columnas; j++) if (j != i)
+                    for (int j = 0; j < columnas(); j++) if (j != i)
                         s = s.subtract(get(i, j).multiply(xd[j][c], mathContext), mathContext);
                     BigComplex gs = s.divide(get(i, i), mathContext);
                     xd[i][c] = xd[i][c].multiply(BigDecimal.ONE.subtract(omega), mathContext)
@@ -3819,7 +3881,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirSistemaIterativo(b, tol, maxIteraciones);
         if (!esHermiticaDefinidaPositiva()) throw new NoDefinidaPositivaException("CG exige matriz hermítica definida positiva");
         if (b.columnas() != 1) throw new DimensionMatrizException("CG implementa un vector derecho");
-        M bm = comoEste(b), x = crear(nuevosDatos(columnas, 1, ZERO), mathContext, tolerancia);
+        M bm = comoEste(b), x = crear(nuevosDatos(columnas(), 1, ZERO), mathContext, tolerancia);
         M rvec = bm.resta(producto(x)), p = comoEste(rvec);
         BigComplex rsold = rvec.productoFrobenius(rvec);
         BigDecimal residuo = rsold.abs(mathContext).sqrt(mathContext);
@@ -3847,7 +3909,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final ResultadoIterativo<M> GMRES(MatrizCompleja b, BigDecimal tol, int maxIteraciones) {
         exigirSistemaIterativo(b, tol, maxIteraciones);
         if (b.columnas() != 1) throw new DimensionMatrizException("GMRES implementa un vector derecho");
-        M bm = comoEste(b), x0 = crear(nuevosDatos(columnas, 1, ZERO), mathContext, tolerancia);
+        M bm = comoEste(b), x0 = crear(nuevosDatos(columnas(), 1, ZERO), mathContext, tolerancia);
         M r0 = bm.resta(producto(x0));
         BigDecimal beta = r0.normaFrobenius();
         if (beta.compareTo(tol) <= 0) return new ResultadoIterativo<>(x0, 0, beta, true);
@@ -3883,7 +3945,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirSistemaIterativo(b, tol, maxIteraciones);
         if (b.columnas() != 1) throw new DimensionMatrizException("BiCG implementa un vector derecho");
         M bm = comoEste(b), ah = adjuntaHermitica();
-        M x = crear(nuevosDatos(columnas, 1, ZERO), mathContext, tolerancia);
+        M x = crear(nuevosDatos(columnas(), 1, ZERO), mathContext, tolerancia);
         M rv = bm.resta(producto(x));
         BigDecimal residuo = rv.normaFrobenius();
         if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, 0, residuo, true);
@@ -3913,9 +3975,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final ResultadoIterativo<M> BiCGSTAB(MatrizCompleja b, BigDecimal tol, int maxIteraciones) {
         exigirSistemaIterativo(b, tol, maxIteraciones);
         if (b.columnas() != 1) throw new DimensionMatrizException("BiCGSTAB implementa un vector derecho");
-        M bm = comoEste(b), x = crear(nuevosDatos(columnas, 1, ZERO), mathContext, tolerancia);
+        M bm = comoEste(b), x = crear(nuevosDatos(columnas(), 1, ZERO), mathContext, tolerancia);
         M rv = bm.resta(producto(x)), r0 = comoEste(rv);
-        M p = comoEste(rv), v = crear(nuevosDatos(filas, 1, ZERO), mathContext, tolerancia);
+        M p = comoEste(rv), v = crear(nuevosDatos(filas(), 1, ZERO), mathContext, tolerancia);
         BigComplex rhoOld = ONE, alpha = ONE, omega = ONE;
         BigDecimal residuo = rv.normaFrobenius();
         if (residuo.compareTo(tol) <= 0) return new ResultadoIterativo<>(x, 0, residuo, true);
@@ -3964,12 +4026,12 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirCuadrada();
         Complejos.validarTolerancia(tol);
         if (maxIteraciones <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
-        M v = crear(nuevosDatos(filas, 1, ONE), mathContext, tolerancia).normalizarColumnas();
+        M v = crear(nuevosDatos(filas(), 1, ONE), mathContext, tolerancia).normalizarColumnas();
         BigComplex mu = v.adjuntaHermitica().producto(producto(v)).get(0, 0);
         BigDecimal residuo = producto(v).resta(v.productoEscalar(mu)).normaFrobenius();
         if (residuo.compareTo(tol) <= 0) return new ResultadoAutovalor<>(mu, v, 0, residuo, true);
         for (int it = 1; it <= maxIteraciones; it++) {
-            M desplazada = resta(identidadInterna(filas).productoEscalar(mu));
+            M desplazada = resta(identidadInterna(filas()).productoEscalar(mu));
             M y;
             try { y = desplazada.resolver(v); }
             catch (MatrizSingularException | OperacionNoDefinidaException e) {
@@ -3984,15 +4046,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final ResultadoQR<M> algoritmoQR(BigDecimal tol, int maxIteraciones) {
         M t = algoritmoQRParaAutovalores(tol, maxIteraciones);
-        return new ResultadoQR<>(identidadInterna(filas), t, t.resta(t.triangularSuperior()).normaFrobenius(), BigDecimal.ZERO);
+        return new ResultadoQR<>(identidadInterna(filas()), t, t.resta(t.triangularSuperior()).normaFrobenius(), BigDecimal.ZERO);
     }
 
     /** Iteración de Lanczos hermítica de 3 términos (con reortogonalización completa). */
     public final ResultadoQR<M> Lanczos(int pasos) {
         if (!esHermitica()) throw new MatrizNoHermiticaException("Lanczos exige hermiticidad");
-        if (pasos <= 0 || pasos > filas) throw new DimensionMatrizException("Pasos de Lanczos inválidos");
+        if (pasos <= 0 || pasos > filas()) throw new DimensionMatrizException("Pasos de Lanczos inválidos");
         List<M> q = new ArrayList<>(pasos);
-        q.add(crear(nuevosDatos(filas, 1, ONE), mathContext, tolerancia).normalizarColumnas());
+        q.add(crear(nuevosDatos(filas(), 1, ONE), mathContext, tolerancia).normalizarColumnas());
         BigComplex[][] t = nuevosDatos(pasos, pasos, ZERO);
         BigDecimal betaPrev = BigDecimal.ZERO;
         for (int k = 0; k < pasos; k++) {
@@ -4024,8 +4086,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final ResultadoQR<M> Arnoldi(int pasos) {
         exigirCuadrada();
-        if (pasos <= 0 || pasos > filas) throw new DimensionMatrizException("Pasos de Krylov inválidos");
-        BigComplex[][] inicial = nuevosDatos(filas, 1, ONE);
+        if (pasos <= 0 || pasos > filas()) throw new DimensionMatrizException("Pasos de Krylov inválidos");
+        BigComplex[][] inicial = nuevosDatos(filas(), 1, ONE);
         List<M> q = new ArrayList<>();
         q.add(crear(inicial, mathContext, tolerancia).normalizarColumnas());
         BigComplex[][] h = nuevosDatos(pasos, pasos, ZERO);
@@ -4062,8 +4124,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M precondicionarJacobi() {
         exigirCuadrada();
-        BigComplex[][] d = nuevosDatos(filas, filas, ZERO);
-        for (int i = 0; i < filas; i++) {
+        BigComplex[][] d = nuevosDatos(filas(), filas(), ZERO);
+        for (int i = 0; i < filas(); i++) {
             if (cero(get(i, i))) throw new DivisionPorCeroException("Diagonal nula");
             d[i][i] = get(i, i).reciprocal(mathContext);
         }
@@ -4073,7 +4135,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Precondicionador ILU(0): factorización LU incompleta preservando el patrón de dispersión de A. */
     public final M precondicionarLUIncompleta() {
         exigirCuadrada();
-        int n = filas;
+        int n = filas();
         BigComplex[][] a = copiaDatos();
         boolean[][] patron = new boolean[n][n];
         for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) patron[i][j] = !cero(a[i][j]);
@@ -4094,14 +4156,14 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     private void exigirSistemaIterativo(MatrizCompleja b, BigDecimal tol, int max) {
         exigirCuadrada(); mismaPolitica(b);
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         Complejos.validarTolerancia(tol);
         if (max <= 0) throw new IllegalArgumentException("Máximo de iteraciones no positivo");
     }
 
     public final List<List<M>> particionar(int[] cortesFilas, int[] cortesColumnas) {
-        validarParticion(cortesFilas, filas); validarParticion(cortesColumnas, columnas);
-        int[] rf = limites(cortesFilas, filas), rc = limites(cortesColumnas, columnas);
+        validarParticion(cortesFilas, filas()); validarParticion(cortesColumnas, columnas());
+        int[] rf = limites(cortesFilas, filas()), rc = limites(cortesColumnas, columnas());
         List<List<M>> salida = new ArrayList<>();
         for (int i = 0; i + 1 < rf.length; i++) {
             List<M> filaBloques = new ArrayList<>();
@@ -4156,11 +4218,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     /** Producto por bloques efectivo: A1·B1 + A2·B2 sobre la dimensión compartida partida en {@code corteComun}. */
     public final M productoPorBloques(MatrizCompleja otra, int corteComun) {
         validarProductoCompatible(otra);
-        if (corteComun <= 0 || corteComun >= columnas)
+        if (corteComun <= 0 || corteComun >= columnas())
             throw new DimensionMatrizException("Corte de producto por bloques inválido");
         M bm = comoEste(otra);
-        M a1 = submatriz(0, filas, 0, corteComun);
-        M a2 = submatriz(0, filas, corteComun, columnas);
+        M a1 = submatriz(0, filas(), 0, corteComun);
+        M a2 = submatriz(0, filas(), corteComun, columnas());
         M b1 = bm.submatriz(0, corteComun, 0, bm.columnas());
         M b2 = bm.submatriz(corteComun, bm.filas(), 0, bm.columnas());
         return a1.producto(b1).suma(a2.producto(b2));
@@ -4176,8 +4238,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M eliminacionGaussPorBloques(int corte) {
         M s = complementoDeSchur(corte);
         M a11 = submatriz(0, corte, 0, corte);
-        M a12 = submatriz(0, corte, corte, columnas);
-        M ceroBloque = crear(nuevosDatos(filas - corte, corte, ZERO), mathContext, tolerancia);
+        M a12 = submatriz(0, corte, corte, columnas());
+        M ceroBloque = crear(nuevosDatos(filas() - corte, corte, ZERO), mathContext, tolerancia);
         return ensamblarBloques(new MatrizCompleja[][]{{a11, a12}, {ceroBloque, s}});
     }
     public final M diagonalPorBloques(List<? extends MatrizCompleja> bloques) {
@@ -4199,15 +4261,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M resolverSistemaPorBloques(MatrizCompleja b, int corte) {
         exigirCuadrada();
         mismaPolitica(b);
-        if (corte <= 0 || corte >= filas) throw new DimensionMatrizException("Corte de bloque inválido");
-        if (b.filas() != filas) throw new DimensionMatrizException("Término independiente incompatible");
+        if (corte <= 0 || corte >= filas()) throw new DimensionMatrizException("Corte de bloque inválido");
+        if (b.filas() != filas()) throw new DimensionMatrizException("Término independiente incompatible");
         M bm = comoEste(b);
         M a11 = submatriz(0, corte, 0, corte);
-        M a12 = submatriz(0, corte, corte, columnas);
-        M a21 = submatriz(corte, filas, 0, corte);
-        M a22 = submatriz(corte, filas, corte, columnas);
+        M a12 = submatriz(0, corte, corte, columnas());
+        M a21 = submatriz(corte, filas(), 0, corte);
+        M a22 = submatriz(corte, filas(), corte, columnas());
         M b1 = bm.submatriz(0, corte, 0, bm.columnas());
-        M b2 = bm.submatriz(corte, filas, 0, bm.columnas());
+        M b2 = bm.submatriz(corte, filas(), 0, bm.columnas());
         M a11Inv = a11.inversa();
         M schur = a22.resta(a21.producto(a11Inv).producto(a12));
         M rhs2 = b2.resta(a21.producto(a11Inv).producto(b1));
@@ -4236,11 +4298,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M centrarColumnas() {
         BigComplex[][] d = copiaDatos();
-        for (int j = 0; j < columnas; j++) {
+        for (int j = 0; j < columnas(); j++) {
             BigComplex media = ZERO;
-            for (int i = 0; i < filas; i++) media = media.add(get(i, j), mathContext);
-            media = media.divide(BigDecimal.valueOf(filas), mathContext);
-            for (int i = 0; i < filas; i++) d[i][j] = get(i, j).subtract(media, mathContext);
+            for (int i = 0; i < filas(); i++) media = media.add(get(i, j), mathContext);
+            media = media.divide(BigDecimal.valueOf(filas()), mathContext);
+            for (int i = 0; i < filas(); i++) d[i][j] = get(i, j).subtract(media, mathContext);
         }
         return crear(d, mathContext, tolerancia);
     }
@@ -4248,25 +4310,25 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final M estandarizarColumnas() {
         M c = centrarColumnas();
         BigComplex[][] d = c.copiaDatos();
-        for (int j = 0; j < columnas; j++) {
+        for (int j = 0; j < columnas(); j++) {
             BigDecimal s = BigDecimal.ZERO;
-            for (int i = 0; i < filas; i++) s = s.add(c.get(i, j).absSquare(mathContext), mathContext);
-            BigDecimal desv = s.divide(BigDecimal.valueOf(Math.max(1, filas - 1)), mathContext).sqrt(mathContext);
+            for (int i = 0; i < filas(); i++) s = s.add(c.get(i, j).absSquare(mathContext), mathContext);
+            BigDecimal desv = s.divide(BigDecimal.valueOf(Math.max(1, filas() - 1)), mathContext).sqrt(mathContext);
             if (desv.compareTo(tolerancia) <= 0) throw new DivisionPorCeroException("Columna constante");
-            for (int i = 0; i < filas; i++) d[i][j] = d[i][j].divide(desv, mathContext);
+            for (int i = 0; i < filas(); i++) d[i][j] = d[i][j].divide(desv, mathContext);
         }
         return crear(d, mathContext, tolerancia);
     }
     public final M matrizCovarianza() {
-        if (filas < 2) throw new DimensionMatrizException("Covarianza requiere dos observaciones");
+        if (filas() < 2) throw new DimensionMatrizException("Covarianza requiere dos observaciones");
         M c = centrarColumnas();
-        return c.adjuntaHermitica().producto(c).dividirPorEscalar(BigDecimal.valueOf(filas - 1L));
+        return c.adjuntaHermitica().producto(c).dividirPorEscalar(BigDecimal.valueOf(filas() - 1L));
     }
     public final M matrizDispersion() { M c = centrarColumnas(); return c.adjuntaHermitica().producto(c); }
     public final M matrizCorrelacion() {
-        if (filas < 2) throw new DimensionMatrizException("Correlación requiere al menos dos observaciones");
+        if (filas() < 2) throw new DimensionMatrizException("Correlación requiere al menos dos observaciones");
         M z = estandarizarColumnas();
-        return z.adjuntaHermitica().producto(z).dividirPorEscalar(BigDecimal.valueOf(filas - 1L));
+        return z.adjuntaHermitica().producto(z).dividirPorEscalar(BigDecimal.valueOf(filas() - 1L));
     }
     public final ResultadoDiagonalizacion<M> PCA() { return matrizCovarianza().diagonalizacionUnitaria(); }
     public final M blanqueamiento() {
@@ -4292,10 +4354,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
 
     public final M matrizGrados() {
         exigirAdyacencia();
-        BigComplex[][] d = nuevosDatos(filas, filas, ZERO);
-        for (int i = 0; i < filas; i++) {
+        BigComplex[][] d = nuevosDatos(filas(), filas(), ZERO);
+        for (int i = 0; i < filas(); i++) {
             BigComplex s = ZERO;
-            for (int j = 0; j < columnas; j++) s = s.add(get(i, j), mathContext);
+            for (int j = 0; j < columnas(); j++) s = s.add(get(i, j), mathContext);
             d[i][i] = s;
         }
         return crear(d, mathContext, tolerancia);
@@ -4305,11 +4367,11 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         exigirAdyacencia();
         if (!esSimetrica()) throw new OperacionNoDefinidaException("La laplaciana simétrica normalizada exige grafo no dirigido (matriz simétrica)");
         M d = matrizGrados();
-        BigComplex[][] inv = nuevosDatos(filas, filas, ZERO);
-        for (int i = 0; i < filas; i++)
+        BigComplex[][] inv = nuevosDatos(filas(), filas(), ZERO);
+        for (int i = 0; i < filas(); i++)
             if (!cero(d.get(i, i))) inv[i][i] = BigComplexMath.sqrt(d.get(i, i), mathContext).reciprocal(mathContext);
         M di = crear(inv, mathContext, tolerancia);
-        return identidadInterna(filas).resta(di.producto(this).producto(di));
+        return identidadInterna(filas()).resta(di.producto(this).producto(di));
     }
     public final M numeroDeRecorridos(int longitud) {
         return numeroDeRecorridos(BigInteger.valueOf(longitud));
@@ -4322,22 +4384,22 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final boolean[][] clausuraTransitivaBooleana() {
         exigirAdyacencia();
-        boolean[][] r = new boolean[filas][filas];
-        for (int i = 0; i < filas; i++) for (int j = 0; j < filas; j++) r[i][j] = i == j || !cero(get(i, j));
-        for (int k = 0; k < filas; k++) for (int i = 0; i < filas; i++) for (int j = 0; j < filas; j++)
+        boolean[][] r = new boolean[filas()][filas()];
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < filas(); j++) r[i][j] = i == j || !cero(get(i, j));
+        for (int k = 0; k < filas(); k++) for (int i = 0; i < filas(); i++) for (int j = 0; j < filas(); j++)
             r[i][j] |= r[i][k] && r[k][j];
         return r;
     }
     public final boolean esGrafoConexo() { return componentesConexas().size() == 1; }
     public final List<List<Integer>> componentesConexas() {
         exigirAdyacencia();
-        boolean[] visto = new boolean[filas];
+        boolean[] visto = new boolean[filas()];
         List<List<Integer>> comps = new ArrayList<>();
-        for (int s = 0; s < filas; s++) if (!visto[s]) {
+        for (int s = 0; s < filas(); s++) if (!visto[s]) {
             List<Integer> comp = new ArrayList<>(), cola = new ArrayList<>(); cola.add(s); visto[s] = true;
             for (int p = 0; p < cola.size(); p++) {
                 int i = cola.get(p); comp.add(i);
-                for (int j = 0; j < filas; j++) if (!visto[j] && (!cero(get(i, j)) || !cero(get(j, i)))) {
+                for (int j = 0; j < filas(); j++) if (!visto[j] && (!cero(get(i, j)) || !cero(get(j, i)))) {
                     visto[j] = true; cola.add(j);
                 }
             }
@@ -4358,7 +4420,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Objects.requireNonNull(pasos, "El número de pasos no puede ser null");
         if (pasos.signum() < 0) throw new IllegalArgumentException("El número de pasos no puede ser negativo");
         Objects.requireNonNull(distribucionFila, "La distribución inicial no puede ser null");
-        if (distribucionFila.length != filas) throw new DimensionMatrizException("Longitud de distribución incompatible");
+        if (distribucionFila.length != filas()) throw new DimensionMatrizException("Longitud de distribución incompatible");
         BigDecimal suma = BigDecimal.ZERO;
         for (BigComplex z : distribucionFila) {
             Objects.requireNonNull(z, "Un elemento de la distribución no puede ser null");
@@ -4373,17 +4435,17 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M distribucionEstacionaria() {
         if (!esMatrizDeTransicion()) throw new OperacionNoDefinidaException("Se requiere matriz de transición");
-        if (filas == 1) return crear(new BigComplex[][]{{ONE}}, mathContext, tolerancia);
-        M sistema = traspuesta().resta(identidadInterna(filas));
-        BigComplex[][] filaUnos = new BigComplex[1][filas]; Arrays.fill(filaUnos[0], ONE);
-        M a = sistema.eliminarFila(filas - 1).concatenarVertical(crear(filaUnos, mathContext, tolerancia));
-        BigComplex[][] b = nuevosDatos(filas, 1, ZERO); b[filas - 1][0] = ONE;
+        if (filas() == 1) return crear(new BigComplex[][]{{ONE}}, mathContext, tolerancia);
+        M sistema = traspuesta().resta(identidadInterna(filas()));
+        BigComplex[][] filaUnos = new BigComplex[1][filas()]; Arrays.fill(filaUnos[0], ONE);
+        M a = sistema.eliminarFila(filas() - 1).concatenarVertical(crear(filaUnos, mathContext, tolerancia));
+        BigComplex[][] b = nuevosDatos(filas(), 1, ZERO); b[filas() - 1][0] = ONE;
         return a.resolver(crear(b, mathContext, tolerancia)).traspuesta();
     }
     public final boolean esCadenaRegular() {
         if (!esMatrizDeTransicion()) return false;
         M p = comoEste(this);
-        for (int k = 1; k <= filas * filas; k++) {
+        for (int k = 1; k <= filas() * filas(); k++) {
             if (p.esPositivaPorEntradas()) return true;
             p = p.producto(this);
         }
@@ -4391,20 +4453,20 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
 
     public final M vectorizarPorColumnas() {
-        BigComplex[][] d = new BigComplex[filas * columnas][1];
+        BigComplex[][] d = new BigComplex[filas() * columnas()][1];
         int k = 0;
-        for (int j = 0; j < columnas; j++) for (int i = 0; i < filas; i++) d[k++][0] = get(i, j);
+        for (int j = 0; j < columnas(); j++) for (int i = 0; i < filas(); i++) d[k++][0] = get(i, j);
         return crear(d, mathContext, tolerancia);
     }
     public final M vectorizarPorFilas() {
-        BigComplex[][] d = new BigComplex[filas * columnas][1];
+        BigComplex[][] d = new BigComplex[filas() * columnas()][1];
         int k = 0;
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) d[k++][0] = get(i, j);
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) d[k++][0] = get(i, j);
         return crear(d, mathContext, tolerancia);
     }
     public final M desvectorizar(int nuevasFilas, int nuevasColumnas, boolean porColumnas) {
-        if (nuevasFilas <= 0 || nuevasColumnas <= 0 || columnas != 1
-                || (long) nuevasFilas * nuevasColumnas != filas)
+        if (nuevasFilas <= 0 || nuevasColumnas <= 0 || columnas() != 1
+                || (long) nuevasFilas * nuevasColumnas != filas())
             throw new DimensionMatrizException("Vector y forma incompatibles");
         BigComplex[][] d = new BigComplex[nuevasFilas][nuevasColumnas];
         int k = 0;
@@ -4412,10 +4474,14 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         else for (int i = 0; i < nuevasFilas; i++) for (int j = 0; j < nuevasColumnas; j++) d[i][j] = get(k++, 0);
         return crear(d, mathContext, tolerancia);
     }
+    public final M desvectorizar(BigInteger nuevasFilas, BigInteger nuevasColumnas, boolean porColumnas) {
+        return desvectorizar(exactIntDimension(nuevasFilas, "nuevasFilas"),
+                exactIntDimension(nuevasColumnas, "nuevasColumnas"), porColumnas);
+    }
     public final M sumaKronecker(MatrizCompleja b) {
         exigirCuadrada();
         M bm = comoEste(b); bm.exigirCuadrada();
-        return productoKronecker(bm.identidadInterna(bm.filas())).suma(identidadInterna(filas).productoKronecker(bm));
+        return productoKronecker(bm.identidadInterna(bm.filas())).suma(identidadInterna(filas()).productoKronecker(bm));
     }
     public final boolean verificarIdentidadVecAXB(MatrizCompleja x, MatrizCompleja b) {
         M xm = comoEste(x), bm = comoEste(b);
@@ -4425,18 +4491,22 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     }
     public final M reshape(int nuevasFilas, int nuevasColumnas) {
         if (nuevasFilas <= 0 || nuevasColumnas <= 0
-                || (long) nuevasFilas * nuevasColumnas != (long) filas * columnas)
+                || (long) nuevasFilas * nuevasColumnas != (long) filas() * columnas())
             throw new DimensionMatrizException("Número de elementos distinto o dimensiones no positivas");
         return vectorizarPorFilas().desvectorizar(nuevasFilas, nuevasColumnas, false);
     }
+    public final M reshape(BigInteger nuevasFilas, BigInteger nuevasColumnas) {
+        return reshape(exactIntDimension(nuevasFilas, "nuevasFilas"),
+                exactIntDimension(nuevasColumnas, "nuevasColumnas"));
+    }
     public final BigComplex[] flatten() {
-        BigComplex[] salida = new BigComplex[filas * columnas];
+        BigComplex[] salida = new BigComplex[filas() * columnas()];
         int k = 0;
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) salida[k++] = get(i, j);
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) salida[k++] = get(i, j);
         return salida;
     }
     public final M permutarIndices(int[] permutacionFilas, int[] permutacionColumnas) {
-        validarPermutacion(permutacionFilas, filas); validarPermutacion(permutacionColumnas, columnas);
+        validarPermutacion(permutacionFilas, filas()); validarPermutacion(permutacionColumnas, columnas());
         return extraerFilas(permutacionFilas).extraerColumnas(permutacionColumnas);
     }
     private static void validarPermutacion(int[] p, int n) {
@@ -4447,8 +4517,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final boolean verificarInversa(MatrizCompleja candidata, BigDecimal tol) {
         Complejos.validarTolerancia(tol);
         M c = comoEste(candidata);
-        if (!esCuadrada() || !c.esCuadrada() || c.filas() != filas) return false;
-        M id = identidadInterna(filas);
+        if (!esCuadrada() || !c.esCuadrada() || c.filas() != filas()) return false;
+        M id = identidadInterna(filas());
         return producto(c).aproximadamenteIgual(id, tol) && c.producto(this).aproximadamenteIgual(id, tol);
     }
     public final boolean verificarLU(ResultadoLU<M> lu, BigDecimal tol) {
@@ -4456,8 +4526,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Complejos.validarTolerancia(tol);
         if (!esCuadrada()) return false;
         M p = lu.p(), l = lu.l(), u = lu.u();
-        if (p.filas() != filas || p.columnas() != filas || l.filas() != filas || l.columnas() != filas
-                || u.filas() != filas || u.columnas() != filas) return false;
+        if (p.filas() != filas() || p.columnas() != filas() || l.filas() != filas() || l.columnas() != filas()
+                || u.filas() != filas() || u.columnas() != filas()) return false;
         if (!p.esMatrizDePermutacion()) return false;
         if (!esTriangularInferiorAprox(l, tol, true) || !esTriangularSuperiorAprox(u, tol)) return false;
         return p.producto(this).aproximadamenteIgual(l.producto(u), tol);
@@ -4466,7 +4536,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Objects.requireNonNull(qr, "El resultado QR no puede ser null");
         Complejos.validarTolerancia(tol);
         M q = qr.q(), rr = qr.r();
-        if (q.filas() != filas || rr.columnas() != columnas || q.columnas() != rr.filas()) return false;
+        if (q.filas() != filas() || rr.columnas() != columnas() || q.columnas() != rr.filas()) return false;
         if (!esTriangularSuperiorAprox(rr, tol)) return false;
         return aproximadamenteIgual(q.producto(rr), tol)
                 && q.adjuntaHermitica().producto(q).aproximadamenteIgual(identidadInterna(q.columnas()), tol);
@@ -4476,9 +4546,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Complejos.validarTolerancia(tol);
         if (!esCuadrada()) return false;
         M l = ch.l();
-        if (l.filas() != filas || l.columnas() != filas) return false;
+        if (l.filas() != filas() || l.columnas() != filas()) return false;
         if (!esTriangularInferiorAprox(l, tol, false)) return false;
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             BigComplex z = l.get(i, i);
             if (z.im.abs().compareTo(tol) > 0 || z.re.compareTo(tol.negate()) <= 0) return false;
         }
@@ -4488,7 +4558,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Objects.requireNonNull(svd, "El resultado SVD no puede ser null");
         Complejos.validarTolerancia(tol);
         M u = svd.u(), s = svd.sigma(), v = svd.v();
-        if (u.filas() != filas || v.filas() != columnas || u.columnas() != s.filas() || s.columnas() != v.columnas())
+        if (u.filas() != filas() || v.filas() != columnas() || u.columnas() != s.filas() || s.columnas() != v.columnas())
             return false;
         if (!u.adjuntaHermitica().producto(u).aproximadamenteIgual(identidadInterna(u.columnas()), tol)) return false;
         if (!v.adjuntaHermitica().producto(v).aproximadamenteIgual(identidadInterna(v.columnas()), tol)) return false;
@@ -4506,14 +4576,14 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Complejos.validarTolerancia(tol);
         if (!esCuadrada()) return false;
         M p = d.p(), diag = d.d(), pi = d.inversaP();
-        if (p.filas() != filas || p.columnas() != filas || diag.filas() != filas || diag.columnas() != filas
-                || pi.filas() != filas || pi.columnas() != filas) return false;
-        for (int i = 0; i < filas; i++) {
-            for (int j = 0; j < filas; j++) {
+        if (p.filas() != filas() || p.columnas() != filas() || diag.filas() != filas() || diag.columnas() != filas()
+                || pi.filas() != filas() || pi.columnas() != filas()) return false;
+        for (int i = 0; i < filas(); i++) {
+            for (int j = 0; j < filas(); j++) {
                 if (i != j && diag.get(i, j).abs(mathContext).compareTo(tol) > 0) return false;
             }
         }
-        return p.producto(pi).aproximadamenteIgual(identidadInterna(filas), tol)
+        return p.producto(pi).aproximadamenteIgual(identidadInterna(filas()), tol)
                 && aproximadamenteIgual(p.producto(diag).producto(pi), tol);
     }
     public final boolean verificarSchur(ResultadoQR<M> schur, BigDecimal tol) {
@@ -4521,7 +4591,7 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Complejos.validarTolerancia(tol);
         if (!esCuadrada()) return false;
         M q = schur.q(), t = schur.r();
-        if (q.filas() != filas || q.columnas() != filas || t.filas() != filas || t.columnas() != filas) return false;
+        if (q.filas() != filas() || q.columnas() != filas() || t.filas() != filas() || t.columnas() != filas()) return false;
         if (!q.esUnitariaAproximadamente(tol) || !esTriangularSuperiorAprox(t, tol)) return false;
         return aproximadamenteIgual(q.producto(t).producto(q.adjuntaHermitica()), tol);
     }
@@ -4530,10 +4600,10 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         Complejos.validarTolerancia(tol);
         if (!esCuadrada()) return false;
         M p = jordan.p(), jMat = jordan.d(), pi = jordan.inversaP();
-        if (p.filas() != filas || p.columnas() != filas || jMat.filas() != filas || jMat.columnas() != filas
-                || pi.filas() != filas || pi.columnas() != filas) return false;
-        for (int i = 0; i < filas; i++) {
-            for (int j = 0; j < filas; j++) {
+        if (p.filas() != filas() || p.columnas() != filas() || jMat.filas() != filas() || jMat.columnas() != filas()
+                || pi.filas() != filas() || pi.columnas() != filas()) return false;
+        for (int i = 0; i < filas(); i++) {
+            for (int j = 0; j < filas(); j++) {
                 if (i == j) continue;
                 BigComplex z = jMat.get(i, j);
                 if (j == i + 1) {
@@ -4545,13 +4615,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 }
             }
         }
-        return p.producto(pi).aproximadamenteIgual(identidadInterna(filas), tol)
+        return p.producto(pi).aproximadamenteIgual(identidadInterna(filas()), tol)
                 && aproximadamenteIgual(p.producto(jMat).producto(pi), tol);
     }
     public final boolean verificarPseudoinversa(MatrizCompleja p, BigDecimal tol) {
         Complejos.validarTolerancia(tol);
         M pm = comoEste(p);
-        if (pm.filas() != columnas || pm.columnas() != filas) return false;
+        if (pm.filas() != columnas() || pm.columnas() != filas()) return false;
         M ap = producto(pm), pa = pm.producto(this);
         return ap.producto(this).aproximadamenteIgual(this, tol)
                 && pa.producto(pm).aproximadamenteIgual(pm, tol)
@@ -4561,14 +4631,14 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final boolean verificarSolucionSistema(MatrizCompleja x, MatrizCompleja b, BigDecimal tol) {
         Complejos.validarTolerancia(tol);
         M xm = comoEste(x), bm = comoEste(b);
-        if (xm.filas() != columnas || bm.filas() != filas || xm.columnas() != bm.columnas()) return false;
+        if (xm.filas() != columnas() || bm.filas() != filas() || xm.columnas() != bm.columnas()) return false;
         return producto(xm).aproximadamenteIgual(bm, tol);
     }
     public final boolean verificarAutopar(BigComplex lambda, MatrizCompleja v, BigDecimal tol) {
         Objects.requireNonNull(lambda, "El autovalor no puede ser null");
         Complejos.validarTolerancia(tol);
         M vm = comoEste(v);
-        if (!esCuadrada() || vm.filas() != filas || vm.columnas() != 1) return false;
+        if (!esCuadrada() || vm.filas() != filas() || vm.columnas() != 1) return false;
         if (vm.normaFrobenius().compareTo(tol) <= 0) return false;
         return producto(vm).aproximadamenteIgual(vm.productoEscalar(lambda), tol);
     }
@@ -4635,15 +4705,15 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         mismasDimensiones(dA);
         return adjuntaClasica().producto(dA).traza();
     }
-    public final M gradienteDeTraza() { exigirCuadrada(); return identidadInterna(filas); }
+    public final M gradienteDeTraza() { exigirCuadrada(); return identidadInterna(filas()); }
     public final M gradienteFormaCuadratica(BigComplex[] x) {
         exigirCuadrada();
         Objects.requireNonNull(x, "El vector x no puede ser null");
-        if (x.length != filas) throw new DimensionMatrizException("Vector incompatible");
-        BigComplex[][] d = new BigComplex[filas][filas];
-        for (int i = 0; i < filas; i++) {
+        if (x.length != filas()) throw new DimensionMatrizException("Vector incompatible");
+        BigComplex[][] d = new BigComplex[filas()][filas()];
+        for (int i = 0; i < filas(); i++) {
             BigComplex xi = Objects.requireNonNull(x[i], "Elemento nulo en vector x");
-            for (int j = 0; j < filas; j++) {
+            for (int j = 0; j < filas(); j++) {
                 BigComplex xj = Objects.requireNonNull(x[j], "Elemento nulo en vector x");
                 d[i][j] = r(xi.conjugate().multiply(xj, mathContext));
             }
@@ -4676,9 +4746,9 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
     public final String formato(int escala) {
         if (escala < 0) throw new IllegalArgumentException("Escala negativa");
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < filas; i++) {
+        for (int i = 0; i < filas(); i++) {
             sb.append('[');
-            for (int j = 0; j < columnas; j++) {
+            for (int j = 0; j < columnas(); j++) {
                 if (j > 0) sb.append(", ");
                 BigComplex z = get(i, j);
                 sb.append(z.re.setScale(escala, RoundingMode.HALF_EVEN));
@@ -4686,13 +4756,13 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
                 sb.append(z.im.setScale(escala, RoundingMode.HALF_EVEN)).append('i');
             }
             sb.append(']');
-            if (i + 1 < filas) sb.append(System.lineSeparator());
+            if (i + 1 < filas()) sb.append(System.lineSeparator());
         }
         return sb.toString();
     }
     public final String serializar() {
-        StringBuilder sb = new StringBuilder(filas + "x" + columnas + ":");
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) {
+        StringBuilder sb = new StringBuilder(filas() + "x" + columnas() + ":");
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) {
             if (i != 0 || j != 0) sb.append(';');
             sb.append(get(i, j).re.toPlainString()).append(',').append(get(i, j).im.toPlainString());
         }
@@ -4703,8 +4773,8 @@ public abstract class AbstractMatriz<M extends AbstractMatriz<M>> implements Mat
         return objeto instanceof MatrizCompleja otra && igualExacta(otra);
     }
     @Override public final int hashCode() {
-        int h = Objects.hash(filas, columnas);
-        for (int i = 0; i < filas; i++) for (int j = 0; j < columnas; j++) h = 31 * h + get(i, j).hashCode();
+        int h = Objects.hash(filas(), columnas());
+        for (int i = 0; i < filas(); i++) for (int j = 0; j < columnas(); j++) h = 31 * h + get(i, j).hashCode();
         return h;
     }
     @Override public final String toString() { return formato(Math.min(8, mathContext.getPrecision())); }

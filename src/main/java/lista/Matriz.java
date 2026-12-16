@@ -7,6 +7,7 @@ import comun.MatrizCompleja;
 import comun.excepciones.DimensionMatrizException;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,6 +34,9 @@ public final class Matriz extends AbstractMatriz<Matriz> {
     public Matriz(String[][] array) { this(convertir(array)); }
     public Matriz(Matriz m) { this((MatrizCompleja) Objects.requireNonNull(m)); }
     public Matriz(int filas, int columnas) { this(filas, columnas, false); }
+    public Matriz(BigInteger filas, BigInteger columnas) {
+        this(exactIntDimension(filas, "filas"), exactIntDimension(columnas, "columnas"), false);
+    }
     public Matriz(int filas, int columnas, BigComplex valorInicial) {
         this(datosDimensiones(filas, columnas, valorInicial, false));
     }
@@ -78,8 +82,13 @@ public final class Matriz extends AbstractMatriz<Matriz> {
     }
 
     public static Matriz cero(int f, int c) { return new Matriz(f, c); }
+    public static Matriz cero(BigInteger filas, BigInteger columnas) { return new Matriz(filas, columnas); }
     public static Matriz identidad(int n) { return new Matriz(n, n, true); }
+    public static Matriz identidad(BigInteger orden) { return identidad(exactIntDimension(orden, "orden")); }
     public static Matriz identidad(int f, int c) { return new Matriz(f, c, true); }
+    public static Matriz identidad(BigInteger filas, BigInteger columnas) {
+        return identidad(exactIntDimension(filas, "filas"), exactIntDimension(columnas, "columnas"));
+    }
     public static Matriz diagonal(BigComplex... e) {
         if (e == null || e.length == 0) throw new DimensionMatrizException("Diagonal vacía");
         BigComplex[][] d = datosDimensiones(e.length, e.length, BigComplex.ZERO, false);

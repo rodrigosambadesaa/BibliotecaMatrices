@@ -16,7 +16,10 @@ import java.util.Objects;
  * para evitar desbordamientos en módulos primos grandes.
  */
 public final class MatrizModular {
+    private static final BigInteger MAX_INT = BigInteger.valueOf(Integer.MAX_VALUE);
     private final int[][] datos;
+    private final BigInteger filas;
+    private final BigInteger columnas;
     private final int modulo;
 
     public MatrizModular(int[][] entrada, int modulo) {
@@ -31,11 +34,17 @@ public final class MatrizModular {
                 throw new DimensionMatrizException("Matriz modular irregular");
             for (int j = 0; j < datos[i].length; j++) datos[i][j] = normalizar(entrada[i][j]);
         }
+        this.filas = BigInteger.valueOf(datos.length);
+        this.columnas = BigInteger.valueOf(datos[0].length);
     }
 
     public static MatrizModular cero(int filas, int columnas, int modulo) {
         if (filas <= 0 || columnas <= 0) throw new DimensionMatrizException("Dimensiones modulares inválidas");
         return new MatrizModular(new int[filas][columnas], modulo);
+    }
+
+    public static MatrizModular cero(BigInteger filas, BigInteger columnas, int modulo) {
+        return cero(exactIntDim(filas, "filas"), exactIntDim(columnas, "columnas"), modulo);
     }
 
     public static MatrizModular identidad(int orden, int modulo) {
@@ -45,16 +54,32 @@ public final class MatrizModular {
         return new MatrizModular(r, modulo);
     }
 
-    public int filas() { return datos.length; }
-    public int columnas() { return datos[0].length; }
+    public static MatrizModular identidad(BigInteger orden, int modulo) {
+        return identidad(exactIntDim(orden, "orden"), modulo);
+    }
+
+    public int filas() { return filas.intValueExact(); }
+    public int columnas() { return columnas.intValueExact(); }
+    public BigInteger filasBig() { return filas; }
+    public BigInteger columnasBig() { return columnas; }
+    public BigInteger numeroElementosBig() { return filas.multiply(columnas); }
     public int modulo() { return modulo; }
-    public boolean esCuadrada() { return filas() == columnas(); }
+    public boolean esCuadrada() { return filas.equals(columnas); }
 
     public int get(int i, int j) {
         if (i < 0 || i >= filas() || j < 0 || j >= columnas()) {
-            throw new IndiceMatrizException("Índice (" + i + "," + j + ") fuera de " + filas() + "x" + columnas());
+            throw new IndiceMatrizException("Índice (" + i + "," + j + ") fuera de " + filas + "x" + columnas);
         }
         return datos[i][j];
+    }
+
+    public int get(BigInteger i, BigInteger j) {
+        Objects.requireNonNull(i, "Índice de fila null");
+        Objects.requireNonNull(j, "Índice de columna null");
+        if (i.signum() < 0 || i.compareTo(filas) >= 0 || j.signum() < 0 || j.compareTo(columnas) >= 0) {
+            throw new IndiceMatrizException("Índice (" + i + "," + j + ") fuera de " + filas + "x" + columnas);
+        }
+        return datos[i.intValueExact()][j.intValueExact()];
     }
 
     public int[][] getMatriz() {
@@ -279,6 +304,14 @@ public final class MatrizModular {
         if (n < 2) return false;
         for (int i = 2; (long) i * i <= n; i++) if (n % i == 0) return false;
         return true;
+    }
+
+    private static int exactIntDim(BigInteger valor, String nombre) {
+        Objects.requireNonNull(valor, "La dimensión " + nombre + " no puede ser null");
+        if (valor.signum() <= 0 || valor.compareTo(MAX_INT) > 0) {
+            throw new DimensionMatrizException("Dimensión modular " + nombre + "=" + valor + " fuera de rango");
+        }
+        return valor.intValueExact();
     }
 
     private record ResultadoGauss(int[][] datos, int pivotes) {}

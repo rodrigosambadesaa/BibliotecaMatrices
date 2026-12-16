@@ -6,8 +6,10 @@ representaciones independientes:
 
 - `array.Matriz` almacena realmente `BigComplex[][]`.
 - `lista.Matriz` almacena realmente `ArrayList<ArrayList<BigComplex>>`.
+- `dispersa.Matriz` almacena entradas dispersas indexadas nativamente con `BigInteger` (`M = diagonalBase · I + deltas`), permitiendo operar con matrices muy superiores a `Integer.MAX_VALUE` (por ejemplo `10^50 × 10^50`) en memoria `O(nnz)`.
 - `array.Matriz3D` almacena realmente `BigComplex[][][]`.
 - `lista.Matriz3D` almacena realmente tres niveles de `ArrayList`.
+- Todas las dimensiones (`filas`, `columnas`, y `capas` en 3D) se almacenan internamente como `BigInteger`.
 
 `lista.Matriz` no construye, llama ni delega en `array.Matriz`. Los algoritmos
 compartidos de `comun.AbstractMatriz` solo usan la interfaz de acceso
@@ -51,6 +53,8 @@ src/main/java/
 ├── array/
 │   ├── Matriz.java
 │   └── Matriz3D.java
+├── dispersa/
+│   └── Matriz.java
 ├── lista/
 │   ├── Matriz.java
 │   └── Matriz3D.java

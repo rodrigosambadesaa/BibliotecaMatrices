@@ -55,6 +55,7 @@ public final class BibliotecaMatricesApp {
         probarPropiedadesAlgebraicas();
         probarAlgoritmosMultiplicacion();
         probarMatrices3D();
+        probarMatricesGigantesBigInteger();
         probarFactorizaciones();
         probarMatricesBooleanasYModulares();
         auditarApi(array.Matriz.class);
@@ -185,6 +186,24 @@ public final class BibliotecaMatricesApp {
         System.out.println("array.Matriz3D/lista.Matriz3D: ejes, contracciones, convolución, HOSVD y t-product CORRECTO");
     }
 
+    private static void probarMatricesGigantesBigInteger() {
+        seccion("Matrices gigantes con dimensiones BigInteger (dispersa.Matriz)");
+        BigInteger n = BigInteger.TEN.pow(30);
+        BigInteger idxA = BigInteger.TEN.pow(20);
+        BigInteger idxB = idxA.add(BigInteger.ONE);
+        dispersa.Matriz id = dispersa.Matriz.identidad(n);
+        comprobar(id.filasBig().equals(n) && id.columnasBig().equals(n), "Dimensiones 10^30 x 10^30");
+        comprobar(id.traza().re.compareTo(new BigDecimal(n)) == 0, "Traza de I_{10^30}");
+        dispersa.Matriz unipotente = id.conElemento(idxA, idxB, BigComplex.ONE);
+        BigInteger exp = BigInteger.TEN.pow(15);
+        dispersa.Matriz pot = unipotente.potencia(exp);
+        comprobar(pot.get(idxA, idxB).re.compareTo(new BigDecimal(exp)) == 0, "Potencia (I + E_{ij})^(10^15) en 10^30 x 10^30");
+        array.Matriz ventana = pot.submatriz(idxA, idxB.add(BigInteger.ONE), idxA, idxB.add(BigInteger.ONE)).comoMatrizArray();
+        comprobar(ventana.filasBig().equals(BigInteger.TWO) && ventana.columnasBig().equals(BigInteger.TWO),
+                "Extracción de submatriz densa 2x2 desde coordenadas 10^20");
+        System.out.println("dispersa.Matriz 10^30x10^30 (identidad, producto, potencia BigInteger y submatriz): CORRECTO");
+    }
+
     private static void probarMatricesBooleanasYModulares() {
         seccion("Otros cuerpos");
         MatrizBooleana b = new MatrizBooleana(new boolean[][]{{false, true}, {false, false}});
@@ -288,7 +307,11 @@ public final class BibliotecaMatricesApp {
             return BigDecimal.ONE;
         }
         if (t == BigInteger.class) {
-            return metodo.equals("potenciaNegativa") ? BigInteger.valueOf(-2) : BigInteger.TWO;
+            if (metodo.equals("potenciaNegativa")) return BigInteger.valueOf(-2);
+            String n = parametro.toLowerCase();
+            if (n.contains("desde") || n.equals("fila") || n.equals("columna")) return BigInteger.ZERO;
+            if (n.contains("hasta")) return BigInteger.ONE;
+            return BigInteger.TWO;
         }
         if (t == MathContext.class) return MathContext.DECIMAL128;
         if (t == AlgoritmoMultiplicacion.class) return AlgoritmoMultiplicacion.STRASSEN;

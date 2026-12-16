@@ -10,7 +10,10 @@ import java.util.Objects;
 
 /** Matriz sobre el semianillo booleano; no reutiliza aritmética compleja. */
 public final class MatrizBooleana {
+    private static final BigInteger MAX_INT = BigInteger.valueOf(Integer.MAX_VALUE);
     private final boolean[][] datos;
+    private final BigInteger filas;
+    private final BigInteger columnas;
 
     public MatrizBooleana(boolean[][] entrada) {
         Objects.requireNonNull(entrada, "Los datos booleanos no pueden ser null");
@@ -22,11 +25,17 @@ public final class MatrizBooleana {
                 throw new DimensionMatrizException("Matriz booleana irregular");
             datos[i] = entrada[i].clone();
         }
+        this.filas = BigInteger.valueOf(datos.length);
+        this.columnas = BigInteger.valueOf(datos[0].length);
     }
 
     public static MatrizBooleana cero(int filas, int columnas) {
         validarDimensiones(filas, columnas);
         return new MatrizBooleana(new boolean[filas][columnas]);
+    }
+
+    public static MatrizBooleana cero(BigInteger filas, BigInteger columnas) {
+        return cero(exactIntDim(filas, "filas"), exactIntDim(columnas, "columnas"));
     }
 
     public static MatrizBooleana unos(int filas, int columnas) {
@@ -36,6 +45,10 @@ public final class MatrizBooleana {
         return new MatrizBooleana(r);
     }
 
+    public static MatrizBooleana unos(BigInteger filas, BigInteger columnas) {
+        return unos(exactIntDim(filas, "filas"), exactIntDim(columnas, "columnas"));
+    }
+
     public static MatrizBooleana identidad(int orden) {
         validarDimensiones(orden, orden);
         boolean[][] r = new boolean[orden][orden];
@@ -43,15 +56,31 @@ public final class MatrizBooleana {
         return new MatrizBooleana(r);
     }
 
-    public int filas() { return datos.length; }
-    public int columnas() { return datos[0].length; }
-    public boolean esCuadrada() { return filas() == columnas(); }
+    public static MatrizBooleana identidad(BigInteger orden) {
+        return identidad(exactIntDim(orden, "orden"));
+    }
+
+    public int filas() { return filas.intValueExact(); }
+    public int columnas() { return columnas.intValueExact(); }
+    public BigInteger filasBig() { return filas; }
+    public BigInteger columnasBig() { return columnas; }
+    public BigInteger numeroElementosBig() { return filas.multiply(columnas); }
+    public boolean esCuadrada() { return filas.equals(columnas); }
 
     public boolean get(int i, int j) {
         if (i < 0 || i >= filas() || j < 0 || j >= columnas()) {
-            throw new IndiceMatrizException("Índice (" + i + "," + j + ") fuera de " + filas() + "x" + columnas());
+            throw new IndiceMatrizException("Índice (" + i + "," + j + ") fuera de " + filas + "x" + columnas);
         }
         return datos[i][j];
+    }
+
+    public boolean get(BigInteger i, BigInteger j) {
+        Objects.requireNonNull(i, "Índice de fila null");
+        Objects.requireNonNull(j, "Índice de columna null");
+        if (i.signum() < 0 || i.compareTo(filas) >= 0 || j.signum() < 0 || j.compareTo(columnas) >= 0) {
+            throw new IndiceMatrizException("Índice (" + i + "," + j + ") fuera de " + filas + "x" + columnas);
+        }
+        return datos[i.intValueExact()][j.intValueExact()];
     }
 
     public boolean[][] getMatriz() {
@@ -206,6 +235,14 @@ public final class MatrizBooleana {
     private static void validarDimensiones(int filas, int columnas) {
         if (filas <= 0 || columnas <= 0)
             throw new DimensionMatrizException("Las dimensiones booleanas deben ser positivas");
+    }
+
+    private static int exactIntDim(BigInteger valor, String nombre) {
+        Objects.requireNonNull(valor, "La dimensión " + nombre + " no puede ser null");
+        if (valor.signum() <= 0 || valor.compareTo(MAX_INT) > 0) {
+            throw new DimensionMatrizException("Dimensión booleana " + nombre + "=" + valor + " fuera de rango");
+        }
+        return valor.intValueExact();
     }
 
     @Override public boolean equals(Object o) { return o instanceof MatrizBooleana m && Arrays.deepEquals(datos, m.datos); }

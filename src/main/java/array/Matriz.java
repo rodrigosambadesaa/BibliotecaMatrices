@@ -8,6 +8,7 @@ import comun.excepciones.DimensionMatrizException;
 import comun.excepciones.OperacionNoDefinidaException;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.Arrays;
 import java.util.Objects;
@@ -33,6 +34,9 @@ public final class Matriz extends AbstractMatriz<Matriz> {
     public Matriz(String[][] array) { this(convertir(array), Complejos.CONTEXTO_DEFECTO, Complejos.TOLERANCIA_DEFECTO); }
     public Matriz(Matriz m) { this(Objects.requireNonNull(m).matriz, m.mathContext(), m.tolerancia()); }
     public Matriz(int filas, int columnas) { this(filas, columnas, false); }
+    public Matriz(BigInteger filas, BigInteger columnas) {
+        this(exactIntDimension(filas, "filas"), exactIntDimension(columnas, "columnas"), false);
+    }
     public Matriz(int filas, int columnas, BigComplex valorInicial) {
         this(datosDimensiones(filas, columnas, valorInicial, false), Complejos.CONTEXTO_DEFECTO, Complejos.TOLERANCIA_DEFECTO);
     }
@@ -63,8 +67,13 @@ public final class Matriz extends AbstractMatriz<Matriz> {
     }
 
     public static Matriz cero(int filas, int columnas) { return new Matriz(filas, columnas); }
+    public static Matriz cero(BigInteger filas, BigInteger columnas) { return new Matriz(filas, columnas); }
     public static Matriz identidad(int n) { return new Matriz(n, n, true); }
+    public static Matriz identidad(BigInteger orden) { return identidad(exactIntDimension(orden, "orden")); }
     public static Matriz identidad(int filas, int columnas) { return new Matriz(filas, columnas, true); }
+    public static Matriz identidad(BigInteger filas, BigInteger columnas) {
+        return identidad(exactIntDimension(filas, "filas"), exactIntDimension(columnas, "columnas"));
+    }
     public static Matriz diagonal(BigComplex... elementos) {
         if (elementos == null || elementos.length == 0) throw new DimensionMatrizException("Diagonal vacía");
         BigComplex[][] d = datosDimensiones(elementos.length, elementos.length, BigComplex.ZERO, false);
